@@ -1,4 +1,4 @@
-import { cancelMockOrder, confirmMockOrder, listMockOrders, listMockSales, payCashMockOrder } from "./mock-service";
+import { cancelMockOrder, confirmMockOrder, listMockOrders, listMockSales, payCashMockOrder, payTransferMockOrder } from "./mock-service";
 import type { DraftOrder, KitchenOrder, Sale } from "./types";
 
 export interface OrderMutationInput {
@@ -15,6 +15,12 @@ export interface CashPaymentInput {
   requestId: string;
 }
 
+export interface TransferPaymentInput {
+  orderId: string;
+  expectedRevision: number;
+  requestId: string;
+}
+
 // Provisional service boundary; no backend route has been specified.
 export interface OrderService {
   list(): Promise<KitchenOrder[]>;
@@ -22,6 +28,7 @@ export interface OrderService {
   confirm(input: OrderMutationInput): Promise<KitchenOrder>;
   cancel(input: OrderMutationInput): Promise<KitchenOrder>;
   payCash?(input: CashPaymentInput): Promise<KitchenOrder>;
+  payTransfer?(input: TransferPaymentInput): Promise<KitchenOrder>;
 }
 
 const mockService: OrderService = {
@@ -30,6 +37,7 @@ const mockService: OrderService = {
   confirm: confirmMockOrder,
   cancel: cancelMockOrder,
   payCash: payCashMockOrder,
+  payTransfer: payTransferMockOrder,
 };
 
 let service: OrderService = mockService;
@@ -62,4 +70,9 @@ export function cancelOrder(input: OrderMutationInput): Promise<KitchenOrder> {
 export function payCashOrder(input: CashPaymentInput): Promise<KitchenOrder> {
   if (!service.payCash) return Promise.reject(new Error("El cobro en efectivo no está disponible."));
   return service.payCash(input);
+}
+
+export function payTransferOrder(input: TransferPaymentInput): Promise<KitchenOrder> {
+  if (!service.payTransfer) return Promise.reject(new Error("El cobro por transferencia no está disponible."));
+  return service.payTransfer(input);
 }

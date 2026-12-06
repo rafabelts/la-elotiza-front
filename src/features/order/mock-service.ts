@@ -1,12 +1,12 @@
 import { createComanda, hasUnconfirmedChanges } from "./lifecycle-rules";
 import { isCatalog } from "@/features/catalog/cache";
-import { calculateCashChangeCents } from "@/features/payment/rules";
-import type { CashPaymentInput, OrderMutationInput } from "./service";
-import type { CashSale, DraftOrder, KitchenOrder, Sale } from "./types";
+import { calculateCashChangeCents, transferConceptForOrder } from "@/features/payment/rules";
+import type { CashPaymentInput, OrderMutationInput, TransferPaymentInput } from "./service";
+import type { CashSale, DraftOrder, KitchenOrder, Sale, TransferSale } from "./types";
 
 export const orderStorageKey = "la-elotiza:orders:v1";
 
-type StoredOperation = { orderId: string; kind: "confirm" | "cancel" | "cash"; signature: string; result: KitchenOrder };
+type StoredOperation = { orderId: string; kind: "confirm" | "cancel" | "cash" | "transfer"; signature: string; result: KitchenOrder };
 type StoredOrders = { version: 1; orders: KitchenOrder[]; sales: Sale[]; operations: Record<string, StoredOperation> };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -27,12 +27,14 @@ function isDraft(value: unknown): value is DraftOrder {
 }
 
 function isSale(value: unknown): value is Sale {
-  return isRecord(value) && value.method === "cash" && typeof value.orderId === "string"
-    && Number.isSafeInteger(value.totalCents) && Number(value.totalCents) >= 0
+  if (!isRecord(value) || typeof value.orderId !== "string"
+    || !Number.isSafeInteger(value.totalCents) || Number(value.totalCents) < 0
+    || typeof value.paidAt !== "string" || !Number.isFinite(Date.parse(value.paidAt))) return false;
+  if (value.method === "transfer") return typeof value.concept === "string" && /^LE-[A-Za-z0-9-]+$/.test(value.concept);
+  return value.method === "cash"
     && Number.isSafeInteger(value.receivedCents) && Number(value.receivedCents) >= Number(value.totalCents)
     && Number.isSafeInteger(value.changeCents)
-    && Number(value.changeCents) === Number(value.receivedCents) - Number(value.totalCents)
-    && typeof value.paidAt === "string" && Number.isFinite(Date.parse(value.paidAt));
+    && Number(value.changeCents) === Number(value.receivedCents) - Number(value.totalCents);
 }
 
 function isOrder(value: unknown): value is KitchenOrder {
@@ -47,7 +49,9 @@ function isOrder(value: unknown): value is KitchenOrder {
       && typeof value.comanda.confirmedAt === "string"))
     && (value.sale === undefined || value.sale === null || isSale(value.sale))
     && (value.status !== "closed" || (isSale(value.sale) && isRecord(value.comanda)
-      && value.sale.orderId === value.id && value.sale.totalCents === value.comanda.totalCents))
+      && value.sale.orderId === value.id && value.sale.totalCents === value.comanda.totalCents
+      && (value.sale.method !== "transfer" || value.sale.concept === `LE-${value.id}`
+        || (datedFolio(value.folio) !== null && value.sale.concept === transferConceptForOrder(value.folio)))))
     && (value.status === "closed" || value.sale === undefined || value.sale === null)
     && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
     && typeof value.updatedAt === "string" && Number.isFinite(Date.parse(value.updatedAt));
@@ -129,7 +133,7 @@ function readStore(): StoredOrders {
     || (parsed.sales !== undefined && (!Array.isArray(parsed.sales) || !parsed.sales.every(isSale)))
     || !Object.values(parsed.operations).every((value) => isRecord(value)
       && typeof value.orderId === "string"
-      && (value.kind === "confirm" || value.kind === "cancel" || value.kind === "cash")
+      && (value.kind === "confirm" || value.kind === "cancel" || value.kind === "cash" || value.kind === "transfer")
       && typeof value.signature === "string" && isOrder(value.result))) {
     throw new Error("El registro de órdenes de este dispositivo es inválido.");
   }
@@ -159,11 +163,12 @@ function writeStore(store: StoredOrders): void {
   catch { throw new Error("No se pudo guardar la orden en este dispositivo."); }
 }
 
-type MutationInput = OrderMutationInput | CashPaymentInput;
+type MutationInput = OrderMutationInput | CashPaymentInput | TransferPaymentInput;
 
 function signature(input: MutationInput): string {
   if ("draft" in input) return JSON.stringify({ orderId: input.orderId, draft: input.draft });
-  return JSON.stringify({ orderId: input.orderId, receivedCents: input.receivedCents });
+  if ("receivedCents" in input) return JSON.stringify({ orderId: input.orderId, receivedCents: input.receivedCents });
+  return JSON.stringify({ orderId: input.orderId });
 }
 
 function existingOperation(store: StoredOrders, kind: StoredOperation["kind"], input: MutationInput): KitchenOrder | null {
@@ -275,4 +280,32 @@ export async function payCashMockOrder(input: CashPaymentInput, clock: () => Dat
     sale, updatedAt: paidAt,
   };
   return saveOrder(store, order, "cash", input, sale);
+}
+
+export async function payTransferMockOrder(input: TransferPaymentInput, clock: () => Date = () => new Date()): Promise<KitchenOrder> {
+  if (!input.requestId) throw new Error("Falta el identificador de la operación.");
+  const store = readStore();
+  const replay = existingOperation(store, "transfer", input);
+  if (replay) return structuredClone(replay);
+  const existing = store.orders.find((candidate) => candidate.id === input.orderId);
+  if (!existing) throw new Error("La orden ya no está disponible.");
+  if (existing.status === "closed") throw new Error("La orden ya está cobrada.");
+  if (existing.status === "cancelled") throw new Error("La orden cancelada no puede cobrarse.");
+  if (!existing.comanda) throw new Error("Confirma la orden antes de cobrar.");
+  if (existing.revision !== input.expectedRevision) throw new Error("La orden cambió. Actualiza la pantalla antes de cobrar.");
+  if (hasUnconfirmedChanges(existing.draft, existing)) throw new Error("Confirma los cambios antes de cobrar.");
+  const concept = transferConceptForOrder(existing.folio);
+  if (store.sales.some((sale) => sale.method === "transfer" && sale.concept === concept)) {
+    throw new Error("El concepto de transferencia ya está en uso.");
+  }
+  const paidAt = clock().toISOString();
+  const sale: TransferSale = {
+    orderId: existing.id, method: "transfer", totalCents: existing.comanda.totalCents,
+    concept, paidAt,
+  };
+  const order: KitchenOrder = {
+    ...existing, status: "closed", revision: existing.revision + 1,
+    sale, updatedAt: paidAt,
+  };
+  return saveOrder(store, order, "transfer", input, sale);
 }
