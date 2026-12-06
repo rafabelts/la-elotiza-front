@@ -1,13 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { OrderPanel } from "@/features/order/components/order-panel";
+import { CancelOrderDialog } from "@/features/order/components/cancel-order-dialog";
+import { ComandaDialog } from "@/features/order/components/comanda-dialog";
+import { hasUnconfirmedChanges } from "@/features/order/lifecycle-rules";
+import { shortOrderReference } from "@/features/order/display";
 import { useDraftOrder } from "@/features/order/use-draft-order";
+import { useOrderLifecycle } from "@/features/order/use-order-lifecycle";
 import type { Catalog, CatalogProduct, ProductSelection } from "../types";
 import { ProductConfiguratorDialog } from "./product-configurator-dialog";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+const subscribeToUrl = () => () => {};
+const getOrderIdFromUrl = () => new URLSearchParams(window.location.search).get("order");
+const getServerOrderId = () => null;
 
 const categoryClasses: Record<string, string> = {
   esquites: "catalog-card--esquites",
@@ -30,13 +39,77 @@ type SavedMenuStatus = {
   onRetry: () => void;
 };
 
+type RecentConfirmation = { folio: string; customerName: string; updated: boolean };
+
 export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedMenu?: SavedMenuStatus }) {
   const [categoryId, setCategoryId] = useState(catalog.categories[0]?.id ?? "");
   const [activeProduct, setActiveProduct] = useState<CatalogProduct | null>(null);
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState("");
+  const [recentConfirmation, setRecentConfirmation] = useState<RecentConfirmation | null>(null);
+  const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
+  const [clearedRequestedOrder, setClearedRequestedOrder] = useState(false);
+  const orderIdFromUrl = useSyncExternalStore(subscribeToUrl, getOrderIdFromUrl, getServerOrderId);
+  const requestedOrderId = clearedRequestedOrder ? null : orderIdFromUrl;
+  const [comandaOpen, setComandaOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [hydratedOrderId, setHydratedOrderId] = useState<string | null>(null);
+  const confirmationRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const order = useDraftOrder(catalog);
+  const lifecycle = useOrderLifecycle();
+  const activeOrder = lifecycle.orders.find((item) => item.id === (activeOrderId ?? requestedOrderId)) ?? null;
+  const isOpeningOrder = Boolean(requestedOrderId && hydratedOrderId !== requestedOrderId);
+  const confirmationState = activeOrder?.comanda
+    ? hasUnconfirmedChanges(order.draft, activeOrder) ? "pending" : "confirmed"
+    : "draft";
+
+  useEffect(() => {
+    if (recentConfirmation) confirmationRef.current?.focus();
+  }, [recentConfirmation]);
+
+  useEffect(() => {
+    if (!requestedOrderId || lifecycle.isLoading || hydratedOrderId === requestedOrderId) return;
+    const savedOrder = lifecycle.orders.find((item) => item.id === requestedOrderId && item.status === "preparing");
+    if (!savedOrder) return;
+    queueMicrotask(() => {
+      order.loadDraft(savedOrder.draft);
+      setHydratedOrderId(savedOrder.id);
+    });
+  }, [requestedOrderId, hydratedOrderId, lifecycle.isLoading, lifecycle.orders, order]);
+
+  function clearCurrentOrder() {
+    order.resetDraft();
+    setActiveOrderId(null);
+    setClearedRequestedOrder(true);
+    setHydratedOrderId(null);
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }
+
+  async function confirmOrder() {
+    if (isOpeningOrder || !order.canConfirm || lifecycle.isSaving || confirmationState === "confirmed") return;
+    try {
+      const saved = await lifecycle.confirm(order.draft, activeOrderId ?? requestedOrderId ?? undefined);
+      clearCurrentOrder();
+      setActionMessage("");
+      setRecentConfirmation({ folio: saved.folio, customerName: saved.comanda?.customerName ?? saved.draft.customerName, updated: saved.revision > 1 });
+    } catch {
+      // The service error remains visible in the order panel; retain the draft for retry.
+    }
+  }
+
+  async function cancelOrder() {
+    if (isOpeningOrder || lifecycle.isSaving) return;
+    try {
+      const cancelled = await lifecycle.cancel(order.draft, activeOrderId ?? requestedOrderId ?? undefined);
+      clearCurrentOrder();
+      setCancelOpen(false);
+      setRecentConfirmation(null);
+      setActionMessage(`Orden #${shortOrderReference(cancelled.folio)} de ${cancelled.draft.customerName || "cliente sin nombre"} cancelada. No cuenta en ventas ni en el corte de caja.`);
+    } catch {
+      // Keep the dialog and the draft open so the cancellation can be retried.
+    }
+  }
 
   const editingLine = editingLineId
     ? order.lines.find((view) => view.line.id === editingLineId)
@@ -63,13 +136,25 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
         <div className="catalog-intro">
           <div>
             <h1 id="catalog-heading" className="text-2xl font-extrabold tracking-[-0.01em]">Tomar orden</h1>
-            <p className="mt-1 text-sm text-muted">Elige productos, personalízalos y revisa tu borrador.</p>
+            <p className="mt-1 text-sm text-muted">Elige productos, personalízalos y revisa tu orden.</p>
           </div>
           <div className="catalog-intro__actions">
-            <a href="#orden-actual" className="catalog-order-link">Ver borrador · {order.itemCount} {order.itemCount === 1 ? "producto" : "productos"}</a>
+            <a href="#orden-actual" className="catalog-order-link">Ver orden · {order.itemCount} {order.itemCount === 1 ? "producto" : "productos"}</a>
             <p className="catalog-provisional">Menú y precios de demostración</p>
           </div>
         </div>
+
+        {recentConfirmation && (
+          <div ref={confirmationRef} role="status" tabIndex={-1} className="catalog-confirmation">
+            <div>
+              <strong>{recentConfirmation.updated ? "Comanda actualizada en cocina" : "Comanda enviada a cocina"}</strong>
+              <p>Orden #{shortOrderReference(recentConfirmation.folio)} de {recentConfirmation.customerName}. Ya puedes tomar otra orden.</p>
+            </div>
+            <div className="catalog-confirmation__actions">
+              <Link href="/ordenes">Ver en Órdenes</Link>
+            </div>
+          </div>
+        )}
 
         {savedMenu && (
           <div className="catalog-saved-menu" role="status">
@@ -108,6 +193,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
                   return (
                     <button
                       type="button"
+                      disabled={isOpeningOrder || lifecycle.isSaving}
                       key={product.id}
                       className={`catalog-card ${categoryClasses[product.categoryId] ?? ""}`}
                       onClick={(event) => { openerRef.current = event.currentTarget; setEditingLineId(null); setActiveProduct(product); }}
@@ -125,16 +211,29 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
         ) : <p className="catalog-empty" role="status">El menú aún no tiene categorías.</p>}
 
         {actionMessage && <p role="status" className="catalog-action-message">{actionMessage}</p>}
+        {requestedOrderId && !lifecycle.isLoading && !activeOrder && !lifecycle.isError && (
+          <div role="alert" className="catalog-action-message">No se encontró una orden activa para editar. <Button variant="outline" onClick={clearCurrentOrder}>Empezar nueva orden</Button></div>
+        )}
+        {requestedOrderId && lifecycle.isError && (
+          <div role="alert" className="catalog-action-message">No se pudo abrir la orden. <Button variant="outline" onClick={() => { void lifecycle.refresh(); }}>Reintentar</Button> <Button variant="ghost" onClick={clearCurrentOrder}>Empezar nueva orden</Button></div>
+        )}
       </section>
-      <OrderPanel
+      {isOpeningOrder ? <aside className="order-panel order-panel__opening" role="status">{lifecycle.isLoading ? "Abriendo orden…" : lifecycle.isError ? "La orden no está disponible." : !activeOrder ? "La orden no está disponible." : "Preparando orden para edición…"}</aside> : <OrderPanel
         customerName={order.draft.customerName}
         lines={order.lines}
         itemCount={order.itemCount}
         totalCents={order.totalCents}
         draftIssue={order.draftIssue}
-        mutationError={order.mutationError}
-        onCustomerNameChange={order.setCustomerName}
+        mutationError={order.mutationError ?? lifecycle.mutationError ?? (lifecycle.isError ? "No se pudieron cargar las órdenes. Reintenta antes de confirmar." : null)}
+        orderFolio={activeOrder?.folio}
+        confirmationState={confirmationState}
+        isSaving={lifecycle.isSaving}
+        onConfirm={lifecycle.isLoading || lifecycle.isError ? undefined : () => { void confirmOrder(); }}
+        onViewComanda={activeOrder?.status === "preparing" && activeOrder.comanda ? () => { setComandaOpen(true); } : undefined}
+        onCancelOrder={() => { setCancelOpen(true); }}
+        onCustomerNameChange={(name) => { if (lifecycle.isSaving) return; setRecentConfirmation(null); order.setCustomerName(name); }}
         onEditLine={(lineId) => {
+          if (lifecycle.isSaving) return;
           const view = order.lines.find((item) => item.line.id === lineId);
           if (!view) return;
           openerRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
@@ -143,17 +242,22 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
           setActiveProduct(catalog.products.find((product) => product.id === view.line.productId) ?? view.product);
         }}
         onSetLineQuantity={(lineId, quantity) => {
+          if (lifecycle.isSaving) return;
           if (order.setLineQuantity(lineId, quantity)) setActionMessage("");
         }}
         onRemoveLine={(lineId) => {
+          if (lifecycle.isSaving) return;
           if (!order.removeLine(lineId)) return;
-          setActionMessage("Producto quitado del borrador.");
+          setActionMessage("Producto quitado de la orden.");
         }}
         onResetDraft={() => {
-          if (!order.resetDraft()) return;
-          setActionMessage("Borrador descartado. Puedes empezar una nueva orden.");
+          clearCurrentOrder();
+          setRecentConfirmation(null);
+          setActionMessage("Puedes empezar una nueva orden.");
         }}
-      />
+      />}
+      <ComandaDialog order={activeOrder} open={comandaOpen} pendingChanges={confirmationState === "pending"} onClose={() => setComandaOpen(false)} />
+      <CancelOrderDialog open={cancelOpen} folio={activeOrder?.folio} customerName={order.draft.customerName} isSaving={lifecycle.isSaving} error={lifecycle.mutationError} onClose={() => setCancelOpen(false)} onConfirm={() => { void cancelOrder(); }} />
       {activeProduct && (
         <ProductConfiguratorDialog
           key={editingLineId ?? activeProduct.id}
@@ -171,6 +275,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
               ? order.updateLine(editingLineId, input)
               : order.addLine(input);
             if (!saved) return;
+            setRecentConfirmation(null);
             setActionMessage(editingLineId ? "" : "Producto agregado al borrador.");
             setActiveProduct(null);
             setEditingLineId(null);
