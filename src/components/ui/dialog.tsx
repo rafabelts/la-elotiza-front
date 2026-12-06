@@ -10,9 +10,10 @@ export type DialogProps = {
   children: ReactNode;
   className?: string;
   closeLabel?: string;
+  closeDisabled?: boolean;
 };
 
-export function Dialog({ open, title, onClose, children, className = "", closeLabel = "Cerrar" }: DialogProps) {
+export function Dialog({ open, title, onClose, children, className = "", closeLabel = "Cerrar", closeDisabled = false }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -33,6 +34,7 @@ export function Dialog({ open, title, onClose, children, className = "", closeLa
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      onCancel={(event) => { if (closeDisabled) event.preventDefault(); }}
       onClose={() => {
         previousFocusRef.current?.focus();
         onClose();
@@ -41,7 +43,7 @@ export function Dialog({ open, title, onClose, children, className = "", closeLa
     >
       <div className="ui-dialog__heading">
         <h2 id={titleId} className="ui-dialog__title">{title}</h2>
-        <Button variant="ghost" className="ui-dialog__close" onClick={() => dialogRef.current?.close()} aria-label={closeLabel}>×</Button>
+        <Button variant="ghost" className="ui-dialog__close" disabled={closeDisabled} onClick={() => dialogRef.current?.close()} aria-label={closeLabel}>×</Button>
       </div>
       {children}
     </dialog>

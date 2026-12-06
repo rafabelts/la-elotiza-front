@@ -47,7 +47,7 @@ export function AppShell({ session, children }: AppShellProps) {
           </div>
           <nav aria-label="Secciones" className="order-3 flex w-full flex-wrap gap-1 rounded-3xl bg-surface-muted p-1 sm:order-2 sm:w-auto sm:rounded-full">
             {navigation.filter((item) => item.href !== "/equipo" || session.role === "encargado").map((item) => {
-              const active = pathname === item.href;
+              const active = pathname === item.href || (item.href === "/corte" && pathname.startsWith("/corte/"));
               return (
                 <Link
                   key={item.href}

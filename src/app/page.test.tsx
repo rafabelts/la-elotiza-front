@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catalog } from "@/features/catalog/types";
 import { catalogStorageKey } from "@/features/catalog/cache";
 import { resetCatalogReadService, setCatalogReadService } from "@/features/catalog/service";
+import { resetOrderService, setOrderService } from "@/features/order/service";
+import { listMockOrders } from "@/features/order/mock-service";
+import { shortOrderReference } from "@/features/order/display";
+import type { KitchenOrder } from "@/features/order/types";
 import HomePage from "./(pos)/page";
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
@@ -18,6 +22,7 @@ function renderPage() {
 describe("catalog page", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: vi.fn(function (this: HTMLDialogElement) {
       this.setAttribute("open", "");
       this.querySelector<HTMLButtonElement>("button")?.focus();
@@ -30,6 +35,7 @@ describe("catalog page", () => {
 
   afterEach(() => {
     resetCatalogReadService();
+    resetOrderService();
     window.localStorage.clear();
     if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, "showModal", originalShowModal);
     else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
@@ -126,7 +132,7 @@ describe("catalog page", () => {
     expect(within(panel).getByRole("button", { name: "Confirmar orden" })).toBeDisabled();
   });
 
-  it("clears the draft explicitly and never presents a kitchen confirmation as completed", async () => {
+  it("cancels an unconfirmed draft explicitly and clears the active order", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole("group", { name: "Categorías del menú" });
@@ -135,12 +141,145 @@ describe("catalog page", () => {
     await user.click(screen.getByRole("button", { name: /Esquite tradicional, desde/ }));
     await user.click(within(screen.getByRole("dialog", { name: "Esquite tradicional" })).getByRole("button", { name: /Preparar/ }));
     expect(within(panel).queryByText("Borrador listo para confirmar.")).not.toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Confirmar orden" })).toBeDisabled();
-    expect(within(panel).getByText(/envío a cocina estará disponible/)).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Descartar borrador y empezar de nuevo" }));
+    expect(within(panel).getByRole("button", { name: "Confirmar orden" })).toBeEnabled();
+    await user.click(within(panel).getByRole("button", { name: "Cancelar orden" }));
+    const cancelDialog = screen.getByRole("dialog", { name: /Cancelar la orden/ });
+    expect(within(cancelDialog).getByText(/No se cobrará ni contará/)).toBeInTheDocument();
+    await user.click(within(cancelDialog).getByRole("button", { name: "Volver" }));
+    expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("Ana");
+    await user.click(within(panel).getByRole("button", { name: "Cancelar orden" }));
+    await user.click(within(screen.getByRole("dialog", { name: /Cancelar la orden/ })).getByRole("button", { name: "Sí, cancelar orden" }));
+    expect(await screen.findByText(/No cuenta en ventas ni en el corte de caja/)).toBeInTheDocument();
     expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("");
     expect(within(panel).getByText("Toca un producto para agregarlo.")).toBeInTheDocument();
     expect(within(panel).getByRole("status", { name: /Total de la orden/ })).toHaveTextContent(/0[.,]00/);
+  });
+
+  it("clears the draft after confirmation and lets staff reopen, preview, and reconfirm the same order", async () => {
+    const user = userEvent.setup();
+    const firstPage = renderPage();
+    await screen.findByRole("group", { name: "Categorías del menú" });
+    const panel = screen.getByRole("complementary", { name: "Orden actual" });
+    await user.type(within(panel).getByRole("textbox", { name: "Nombre del cliente" }), "Ana");
+    await user.click(screen.getByRole("button", { name: /Esquite tradicional, desde/ }));
+    const configurator = screen.getByRole("dialog", { name: "Esquite tradicional" });
+    await user.type(within(configurator).getByRole("textbox", { name: "Indicación especial" }), "Sin chile");
+    await user.click(within(configurator).getByRole("button", { name: /Preparar/ }));
+    await user.click(within(panel).getByRole("button", { name: "Confirmar orden" }));
+    expect(await screen.findByText("Comanda enviada a cocina")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Comanda enviada a cocina" })).not.toBeInTheDocument();
+    const [confirmed] = await listMockOrders();
+    expect(confirmed).toMatchObject({ status: "preparing", revision: 1 });
+    const confirmation = screen.getByText(`Orden #${shortOrderReference(confirmed.folio)} de Ana. Ya puedes tomar otra orden.`);
+    expect(confirmation).toBeInTheDocument();
+    expect(confirmed.folio).toMatch(/^#\d{8}-\d{4,}$/);
+    expect(confirmation).not.toHaveTextContent(confirmed.id);
+    expect(screen.getByText("Comanda enviada a cocina").closest('[role="status"]')).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Ver en Órdenes" })).toHaveAttribute("href", "/ordenes");
+    expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("");
+    expect(within(panel).getByText("Toca un producto para agregarlo.")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Confirmar orden" })).toBeDisabled();
+
+    firstPage.unmount();
+    window.history.replaceState(null, "", `/?order=${encodeURIComponent(confirmed.id)}`);
+    renderPage();
+    const reopened = await screen.findByRole("complementary", { name: "Orden actual" });
+    expect(within(reopened).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("Ana");
+    expect(within(reopened).getByText("En preparación")).toBeInTheDocument();
+    await user.click(within(reopened).getByRole("button", { name: "Ver comanda" }));
+    const comanda = screen.getByRole("dialog", { name: "Comanda enviada a cocina" });
+    expect(within(comanda).getByText("Indicación: Sin chile")).toBeInTheDocument();
+    await user.click(within(comanda).getByRole("button", { name: "Seguir editando" }));
+    await user.click(within(reopened).getByRole("button", { name: /Aumentar cantidad de Esquite tradicional/ }));
+    expect(within(reopened).getByText("Cambios sin confirmar")).toBeInTheDocument();
+    await user.click(within(reopened).getByRole("button", { name: "Ver comanda" }));
+    const oldComanda = screen.getByRole("dialog", { name: "Última comanda confirmada" });
+    expect(within(oldComanda).getByText(/Los cambios actuales aún no se enviaron/)).toBeInTheDocument();
+    expect(within(oldComanda).getByText("1 × Esquite tradicional")).toBeInTheDocument();
+    await user.click(within(oldComanda).getByRole("button", { name: "Seguir editando" }));
+    await user.click(within(reopened).getByRole("button", { name: "Confirmar cambios" }));
+    expect(await screen.findByText("Comanda actualizada en cocina")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Comanda enviada a cocina" })).not.toBeInTheDocument();
+    expect(within(reopened).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("");
+    expect(window.location.search).toBe("");
+    const [revised] = await listMockOrders();
+    expect(revised.id).toBe(confirmed.id);
+    expect(revised.folio).toBe(confirmed.folio);
+    expect(revised.revision).toBe(2);
+    expect(revised.comanda?.lines[0].quantity).toBe(2);
+  });
+
+  it("preserves the draft on failed confirmation and blocks edits while saving", async () => {
+    let rejectConfirmation: ((reason: Error) => void) | undefined;
+    setOrderService({
+      list: async () => [],
+      confirm: () => new Promise<KitchenOrder>((_resolve, reject) => { rejectConfirmation = reject; }),
+      cancel: async () => { throw new Error("unexpected"); },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("group", { name: "Categorías del menú" });
+    const panel = screen.getByRole("complementary", { name: "Orden actual" });
+    await user.type(within(panel).getByRole("textbox", { name: "Nombre del cliente" }), "Ana");
+    await user.click(screen.getByRole("button", { name: /Esquite tradicional, desde/ }));
+    await user.click(within(screen.getByRole("dialog", { name: "Esquite tradicional" })).getByRole("button", { name: /Preparar/ }));
+    await user.click(within(panel).getByRole("button", { name: "Confirmar orden" }));
+
+    expect(await within(panel).findByRole("button", { name: "Guardando…" })).toBeDisabled();
+    expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: /Editar Esquite tradicional/ })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: /Aumentar cantidad de Esquite tradicional/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Esquite tradicional, desde/ })).toBeDisabled();
+
+    rejectConfirmation?.(new Error("No se pudo guardar la orden."));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("No se pudo guardar la orden.");
+    expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("Ana");
+    expect(within(panel).getByText("1 × Esquite tradicional")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Confirmar orden" })).toBeEnabled();
+    expect(screen.queryByText("Comanda enviada a cocina")).not.toBeInTheDocument();
+  });
+
+  it("cancels a confirmed order only after explicit consent", async () => {
+    const user = userEvent.setup();
+    const firstPage = renderPage();
+    await screen.findByRole("group", { name: "Categorías del menú" });
+    const panel = screen.getByRole("complementary", { name: "Orden actual" });
+    await user.type(within(panel).getByRole("textbox", { name: "Nombre del cliente" }), "Ana");
+    await user.click(screen.getByRole("button", { name: /Esquite tradicional, desde/ }));
+    await user.click(within(screen.getByRole("dialog", { name: "Esquite tradicional" })).getByRole("button", { name: /Preparar/ }));
+    await user.click(within(panel).getByRole("button", { name: "Confirmar orden" }));
+    expect(await screen.findByText("Comanda enviada a cocina")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Comanda enviada a cocina" })).not.toBeInTheDocument();
+    const [confirmed] = await listMockOrders();
+    firstPage.unmount();
+    window.history.replaceState(null, "", `/?order=${encodeURIComponent(confirmed.id)}`);
+    renderPage();
+    const reopened = await screen.findByRole("complementary", { name: "Orden actual" });
+    await user.click(within(reopened).getByRole("button", { name: "Cancelar orden" }));
+    const cancelDialog = screen.getByRole("dialog", { name: "¿Cancelar la orden de Ana?" });
+    expect(within(cancelDialog).getByText(/avisa a cocina/)).toBeInTheDocument();
+    await user.click(within(cancelDialog).getByRole("button", { name: "Volver" }));
+    expect(within(reopened).getByText("En preparación")).toBeInTheDocument();
+    await user.click(within(reopened).getByRole("button", { name: "Cancelar orden" }));
+    await user.click(within(screen.getByRole("dialog", { name: "¿Cancelar la orden de Ana?" })).getByRole("button", { name: "Sí, cancelar orden" }));
+    expect(await screen.findByText(/No cuenta en ventas ni en el corte de caja/)).toBeInTheDocument();
+    expect(within(reopened).getByRole("button", { name: "Confirmar orden" })).toBeDisabled();
+  });
+
+  it("keeps cancellation open and announces a save failure for retry", async () => {
+    setOrderService({ list: async () => [], confirm: async () => { throw new Error("unexpected"); },
+      cancel: async () => { throw new Error("No se pudo guardar la cancelación."); } });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("group", { name: "Categorías del menú" });
+    const panel = screen.getByRole("complementary", { name: "Orden actual" });
+    await user.type(within(panel).getByRole("textbox", { name: "Nombre del cliente" }), "Ana");
+    await user.click(within(panel).getByRole("button", { name: "Cancelar orden" }));
+    const dialog = screen.getByRole("dialog", { name: /Cancelar la orden/ });
+    await user.click(within(dialog).getByRole("button", { name: "Sí, cancelar orden" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("No se pudo guardar la cancelación.");
+    expect(within(dialog).getByRole("button", { name: "Sí, cancelar orden" })).toBeEnabled();
+    expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("Ana");
   });
 
   it("blocks required choices and reflects size and paid options in the total", async () => {

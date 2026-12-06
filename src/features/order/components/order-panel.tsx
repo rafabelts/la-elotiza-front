@@ -1,8 +1,11 @@
 "use client";
 
 import { useId } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Field } from "@/components/ui/field";
+import { folioDateLabel, shortOrderReference } from "../display";
 import type { DraftLineView } from "../types";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -19,6 +22,14 @@ export type OrderPanelProps = {
   onSetLineQuantity: (lineId: string, quantity: number) => void;
   onRemoveLine: (lineId: string) => void;
   onResetDraft: () => void;
+  orderFolio?: string;
+  confirmationState?: "draft" | "confirmed" | "pending" | "closed";
+  isSaving?: boolean;
+  onConfirm?: () => void;
+  onViewComanda?: () => void;
+  onCancelOrder?: () => void;
+  onViewTicket?: () => void;
+  embeddedEditor?: boolean;
 };
 
 function lineDetails({ line, product }: DraftLineView): string[] {
@@ -44,16 +55,30 @@ export function OrderPanel({
   onSetLineQuantity,
   onRemoveLine,
   onResetDraft,
+  orderFolio,
+  confirmationState = "draft",
+  isSaving = false,
+  onConfirm,
+  onViewComanda,
+  onCancelOrder,
+  onViewTicket,
+  embeddedEditor = false,
 }: OrderPanelProps) {
   const customerId = useId();
   const needsName = lines.length > 0 && !customerName.trim();
   const hasDraft = lines.length > 0 || customerName.length > 0;
+  const needsConfirmation = confirmationState === "draft" || confirmationState === "pending";
+  const isClosed = confirmationState === "closed";
 
   return (
-    <aside aria-label="Orden actual" id="orden-actual" tabIndex={-1} className="order-panel">
+    <aside aria-label="Orden actual" id="orden-actual" tabIndex={-1} className={`order-panel${embeddedEditor ? " order-panel--embedded" : ""}`}>
       <div className="order-panel__header">
         <div className="order-panel__heading">
           <h2>Orden actual</h2>
+          {orderFolio && <span className="order-panel__folio">Folio #{shortOrderReference(orderFolio)}{folioDateLabel(orderFolio) ? ` · ${folioDateLabel(orderFolio)}` : ""}</span>}
+          {confirmationState === "confirmed" && <Badge tone="warm">En preparación</Badge>}
+          {confirmationState === "pending" && <Badge tone="warning">Cambios sin confirmar</Badge>}
+          {isClosed && <Badge tone="ready">Cobrada</Badge>}
         </div>
         <Field
           id={customerId}
@@ -61,6 +86,7 @@ export function OrderPanel({
           placeholder="Ej. Rafa"
           autoComplete="off"
           value={customerName}
+          disabled={isClosed || isSaving}
           onChange={(event) => onCustomerNameChange(event.target.value)}
           error={needsName ? "Falta el nombre para llamar al cliente." : undefined}
         />
@@ -88,17 +114,17 @@ export function OrderPanel({
                     ))}
                   </div>
                   {line.note && <p className="order-line__note">Indicación: {line.note}</p>}
-                  <div className="order-line__actions">
+                  {!isClosed && <div className="order-line__actions">
                     <div role="group" aria-label={`Cantidad de ${lineName}`} className="order-line__quantity">
-                      <button type="button" aria-label={`Disminuir cantidad de ${lineName}`} onClick={() => onSetLineQuantity(line.id, line.quantity - 1)}>−</button>
+                      <button type="button" aria-label={`Disminuir cantidad de ${lineName}`} disabled={isSaving} onClick={() => onSetLineQuantity(line.id, line.quantity - 1)}>−</button>
                       <output aria-label={`Cantidad de ${lineName}`}>{line.quantity}</output>
-                      <button type="button" aria-label={`Aumentar cantidad de ${lineName}`} onClick={() => onSetLineQuantity(line.id, line.quantity + 1)}>+</button>
+                      <button type="button" aria-label={`Aumentar cantidad de ${lineName}`} disabled={isSaving} onClick={() => onSetLineQuantity(line.id, line.quantity + 1)}>+</button>
                     </div>
                     <div className="order-line__secondary">
-                      <Button variant="ghost" onClick={() => onEditLine(line.id)} aria-label={`Editar ${lineName}`}>Editar</Button>
-                      <Button variant="ghost" onClick={() => onRemoveLine(line.id)} aria-label={`Quitar ${lineName} de la orden`}>Quitar</Button>
+                      <Button variant="ghost" disabled={isSaving} onClick={() => onEditLine(line.id)} aria-label={`Editar ${lineName}`}>Editar</Button>
+                      <Button variant="ghost" disabled={isSaving} onClick={() => onRemoveLine(line.id)} aria-label={`Quitar ${lineName} de la orden`}>Quitar</Button>
                     </div>
-                  </div>
+                  </div>}
                 </li>
               );
             })}
@@ -113,11 +139,24 @@ export function OrderPanel({
             {currency.format(totalCents / 100)}
           </output>
         </div>
-        <Button className="order-panel__confirm" disabled aria-describedby="order-confirm-note">Confirmar orden</Button>
-        <p id="order-confirm-note" className="order-panel__limit">El envío a cocina estará disponible en la siguiente etapa.</p>
-        {hasDraft && (
-          <Button variant="ghost" className="order-panel__reset" onClick={onResetDraft}>
-            Descartar borrador y empezar de nuevo
+        {needsConfirmation ? (
+          <Button className="order-panel__confirm" disabled={!onConfirm || !lines.length || !customerName.trim() || !!draftIssue || isSaving} onClick={onConfirm}>
+            {isSaving ? "Guardando…" : confirmationState === "pending" ? "Confirmar cambios" : "Confirmar orden"}
+          </Button>
+        ) : <p className="order-panel__confirmed" role="status">{isClosed ? "Orden cobrada y cerrada. Ya no se puede editar." : embeddedEditor ? "Sin cambios por confirmar." : "Comanda enviada a cocina."}</p>}
+        {confirmationState === "confirmed" && !embeddedEditor && <Link className="order-panel__orders-link" href="/ordenes">Ver en Órdenes y cobrar</Link>}
+        {isClosed && onViewTicket && (
+          <Button className="order-panel__ticket" onClick={onViewTicket}>Ver ticket</Button>
+        )}
+        {!isClosed && confirmationState !== "draft" && onViewComanda && (
+          <Button variant="outline" className="order-panel__view" onClick={onViewComanda}>Ver comanda</Button>
+        )}
+        {hasDraft && !isClosed && onCancelOrder && (
+          <Button variant="danger" className="order-panel__cancel" disabled={isSaving} onClick={onCancelOrder}>Cancelar orden</Button>
+        )}
+        {!embeddedEditor && hasDraft && (confirmationState !== "draft" || !onCancelOrder) && (
+          <Button variant="ghost" className="order-panel__reset" disabled={isSaving} onClick={onResetDraft}>
+            {confirmationState === "draft" ? "Descartar borrador y empezar de nuevo" : "Empezar nueva orden"}
           </Button>
         )}
       </div>
