@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { OrderPanel } from "@/features/order/components/order-panel";
 import { CancelOrderDialog } from "@/features/order/components/cancel-order-dialog";
 import { ComandaDialog } from "@/features/order/components/comanda-dialog";
+import { TicketDialog } from "@/features/payment/components/ticket-dialog";
 import { hasUnconfirmedChanges } from "@/features/order/lifecycle-rules";
 import { shortOrderReference } from "@/features/order/display";
 import { useDraftOrder } from "@/features/order/use-draft-order";
@@ -53,6 +54,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
   const requestedOrderId = clearedRequestedOrder ? null : orderIdFromUrl;
   const [comandaOpen, setComandaOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(false);
   const [hydratedOrderId, setHydratedOrderId] = useState<string | null>(null);
   const confirmationRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -60,7 +62,8 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
   const lifecycle = useOrderLifecycle();
   const activeOrder = lifecycle.orders.find((item) => item.id === (activeOrderId ?? requestedOrderId)) ?? null;
   const isOpeningOrder = Boolean(requestedOrderId && hydratedOrderId !== requestedOrderId);
-  const confirmationState = activeOrder?.comanda
+  const isClosed = activeOrder?.status === "closed";
+  const confirmationState = isClosed ? "closed" : activeOrder?.comanda
     ? hasUnconfirmedChanges(order.draft, activeOrder) ? "pending" : "confirmed"
     : "draft";
 
@@ -70,7 +73,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
 
   useEffect(() => {
     if (!requestedOrderId || lifecycle.isLoading || hydratedOrderId === requestedOrderId) return;
-    const savedOrder = lifecycle.orders.find((item) => item.id === requestedOrderId && item.status === "preparing");
+    const savedOrder = lifecycle.orders.find((item) => item.id === requestedOrderId && (item.status === "preparing" || item.status === "closed"));
     if (!savedOrder) return;
     queueMicrotask(() => {
       order.loadDraft(savedOrder.draft);
@@ -87,7 +90,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
   }
 
   async function confirmOrder() {
-    if (isOpeningOrder || !order.canConfirm || lifecycle.isSaving || confirmationState === "confirmed") return;
+    if (isOpeningOrder || !order.canConfirm || lifecycle.isSaving || confirmationState === "confirmed" || isClosed) return;
     try {
       const saved = await lifecycle.confirm(order.draft, activeOrderId ?? requestedOrderId ?? undefined);
       clearCurrentOrder();
@@ -99,7 +102,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
   }
 
   async function cancelOrder() {
-    if (isOpeningOrder || lifecycle.isSaving) return;
+    if (isOpeningOrder || lifecycle.isSaving || isClosed) return;
     try {
       const cancelled = await lifecycle.cancel(order.draft, activeOrderId ?? requestedOrderId ?? undefined);
       clearCurrentOrder();
@@ -193,7 +196,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
                   return (
                     <button
                       type="button"
-                      disabled={isOpeningOrder || lifecycle.isSaving}
+                      disabled={isOpeningOrder || lifecycle.isSaving || isClosed}
                       key={product.id}
                       className={`catalog-card ${categoryClasses[product.categoryId] ?? ""}`}
                       onClick={(event) => { openerRef.current = event.currentTarget; setEditingLineId(null); setActiveProduct(product); }}
@@ -212,7 +215,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
 
         {actionMessage && <p role="status" className="catalog-action-message">{actionMessage}</p>}
         {requestedOrderId && !lifecycle.isLoading && !activeOrder && !lifecycle.isError && (
-          <div role="alert" className="catalog-action-message">No se encontró una orden activa para editar. <Button variant="outline" onClick={clearCurrentOrder}>Empezar nueva orden</Button></div>
+          <div role="alert" className="catalog-action-message">No se encontró la orden. <Button variant="outline" onClick={clearCurrentOrder}>Empezar nueva orden</Button></div>
         )}
         {requestedOrderId && lifecycle.isError && (
           <div role="alert" className="catalog-action-message">No se pudo abrir la orden. <Button variant="outline" onClick={() => { void lifecycle.refresh(); }}>Reintentar</Button> <Button variant="ghost" onClick={clearCurrentOrder}>Empezar nueva orden</Button></div>
@@ -230,10 +233,11 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
         isSaving={lifecycle.isSaving}
         onConfirm={lifecycle.isLoading || lifecycle.isError ? undefined : () => { void confirmOrder(); }}
         onViewComanda={activeOrder?.status === "preparing" && activeOrder.comanda ? () => { setComandaOpen(true); } : undefined}
-        onCancelOrder={() => { setCancelOpen(true); }}
-        onCustomerNameChange={(name) => { if (lifecycle.isSaving) return; setRecentConfirmation(null); order.setCustomerName(name); }}
+        onViewTicket={isClosed ? () => setTicketOpen(true) : undefined}
+        onCancelOrder={isClosed ? undefined : () => { setCancelOpen(true); }}
+        onCustomerNameChange={(name) => { if (lifecycle.isSaving || isClosed) return; setRecentConfirmation(null); order.setCustomerName(name); }}
         onEditLine={(lineId) => {
-          if (lifecycle.isSaving) return;
+          if (lifecycle.isSaving || isClosed) return;
           const view = order.lines.find((item) => item.line.id === lineId);
           if (!view) return;
           openerRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
@@ -242,11 +246,11 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
           setActiveProduct(catalog.products.find((product) => product.id === view.line.productId) ?? view.product);
         }}
         onSetLineQuantity={(lineId, quantity) => {
-          if (lifecycle.isSaving) return;
+          if (lifecycle.isSaving || isClosed) return;
           if (order.setLineQuantity(lineId, quantity)) setActionMessage("");
         }}
         onRemoveLine={(lineId) => {
-          if (lifecycle.isSaving) return;
+          if (lifecycle.isSaving || isClosed) return;
           if (!order.removeLine(lineId)) return;
           setActionMessage("Producto quitado de la orden.");
         }}
@@ -257,6 +261,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
         }}
       />}
       <ComandaDialog order={activeOrder} open={comandaOpen} pendingChanges={confirmationState === "pending"} onClose={() => setComandaOpen(false)} />
+      <TicketDialog order={activeOrder} open={ticketOpen} onClose={() => setTicketOpen(false)} />
       <CancelOrderDialog open={cancelOpen} folio={activeOrder?.folio} customerName={order.draft.customerName} isSaving={lifecycle.isSaving} error={lifecycle.mutationError} onClose={() => setCancelOpen(false)} onConfirm={() => { void cancelOrder(); }} />
       {activeProduct && (
         <ProductConfiguratorDialog
