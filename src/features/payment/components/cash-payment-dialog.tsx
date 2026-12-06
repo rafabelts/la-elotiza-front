@@ -26,7 +26,7 @@ export function CashPaymentDialog({ order, open, isPaying, error, onClose, onPay
   const [handoffError, setHandoffError] = useState("");
   const totalCents = order.comanda?.totalCents ?? 0;
   const customerName = order.comanda?.customerName || order.draft.customerName || "cliente sin nombre";
-  const concept = transferConceptForOrder(order.folio);
+  const concept = order.transferDetails?.concept ?? transferConceptForOrder(order.folio);
   const receivedCents = parseCashInputCents(received);
   const isUnderpaid = receivedCents !== null && receivedCents < totalCents;
   const amountError = received.trim() === "" ? null
@@ -60,7 +60,7 @@ export function CashPaymentDialog({ order, open, isPaying, error, onClose, onPay
     setHandoffError("");
     let opened: Window | null = null;
     try {
-      const url = buildWhatsAppShareUrl({ folio: order.folio, totalCents, concept });
+      const url = order.transferDetails?.whatsappUrl ?? buildWhatsAppShareUrl({ folio: order.folio, totalCents, concept });
       opened = window.open("", "_blank");
       if (!opened) throw new Error("Popup blocked");
       opened.opener = null;

@@ -1,5 +1,7 @@
 "use client";
 
+import { isMockData } from "@/lib/api/config";
+
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -11,7 +13,7 @@ import { hasUnconfirmedChanges } from "@/features/order/lifecycle-rules";
 import { shortOrderReference } from "@/features/order/display";
 import { useDraftOrder } from "@/features/order/use-draft-order";
 import { useOrderLifecycle } from "@/features/order/use-order-lifecycle";
-import type { Catalog, CatalogProduct, ProductSelection } from "../types";
+import type { Catalog, CatalogCategory, CatalogProduct, ProductSelection } from "../types";
 import { ProductConfiguratorDialog } from "./product-configurator-dialog";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -19,12 +21,17 @@ const subscribeToUrl = () => () => {};
 const getOrderIdFromUrl = () => new URLSearchParams(window.location.search).get("order");
 const getServerOrderId = () => null;
 
-const categoryClasses: Record<string, string> = {
-  esquites: "catalog-card--esquites",
-  elotes: "catalog-card--elotes",
-  especiales: "catalog-card--especiales",
-  bebidas: "catalog-card--bebidas",
-};
+const categoryClasses = new Map([
+  ["esquites", "catalog-card--esquites"],
+  ["elotes", "catalog-card--elotes"],
+  ["especiales", "catalog-card--especiales"],
+  ["bebidas", "catalog-card--bebidas"],
+]);
+
+function categoryClass(category: CatalogCategory): string {
+  const name = category.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  return categoryClasses.get(category.id) ?? categoryClasses.get(name) ?? "catalog-card--especiales";
+}
 
 export type PreparedConfiguration = {
   product: CatalogProduct;
@@ -143,7 +150,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
           </div>
           <div className="catalog-intro__actions">
             <a href="#orden-actual" className="catalog-order-link">Ver orden · {order.itemCount} {order.itemCount === 1 ? "producto" : "productos"}</a>
-            <p className="catalog-provisional">Menú y precios de demostración</p>
+            {isMockData() && <p className="catalog-provisional">Menú y precios de demostración</p>}
           </div>
         </div>
 
@@ -180,7 +187,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
                   key={item.id}
                   aria-pressed={item.id === category?.id}
                   onClick={() => setCategoryId(item.id)}
-                  className={`catalog-filter ${item.id === category?.id ? `catalog-filter--active ${categoryClasses[item.id] ?? ""}` : ""}`}
+                  className={`catalog-filter ${item.id === category?.id ? `catalog-filter--active ${categoryClass(item)}` : ""}`}
                 >
                   {item.name}
                 </button>
@@ -198,7 +205,7 @@ export function CatalogScreen({ catalog, savedMenu }: { catalog: Catalog; savedM
                       type="button"
                       disabled={isOpeningOrder || lifecycle.isSaving || isClosed}
                       key={product.id}
-                      className={`catalog-card ${categoryClasses[product.categoryId] ?? ""}`}
+                      className={`catalog-card ${categoryClass(category)}`}
                       onClick={(event) => { openerRef.current = event.currentTarget; setEditingLineId(null); setActiveProduct(product); }}
                       aria-label={`${product.name}, ${sizeGroup ? "desde " : ""}${currency.format(startingPrice / 100)}. Personalizar`}
                     >

@@ -12,6 +12,7 @@ export function getAvailableOptions(
   selection: ProductSelection,
 ): readonly CatalogOption[] {
   const sizeId = selection.size?.[0];
+  if (group.appliesToSizeId && sizeId !== group.appliesToSizeId) return [];
   return group.options.filter(
     (option) =>
       !option.availableForSizeIds ||
@@ -35,6 +36,7 @@ export function validateConfiguration(
     }
   }
   for (const group of product.optionGroups) {
+    if (group.appliesToSizeId && selection.size?.[0] !== group.appliesToSizeId) continue;
     const selected = selection[group.id] ?? [];
     const unique = new Set(selected);
     const available = new Set(getAvailableOptions(group, selection).map((option) => option.id));
@@ -69,6 +71,12 @@ export function calculateUnitPriceCents(
   product: CatalogProduct,
   selection: ProductSelection,
 ): number {
+  if (product.pricingSnapshot) {
+    const normalize = (value: ProductSelection) => JSON.stringify(Object.entries(value)
+      .filter(([, ids]) => ids.length > 0).sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, ids]) => [key, [...ids].sort()]));
+    if (normalize(selection) === normalize(product.pricingSnapshot.selection)) return product.pricingSnapshot.unitPriceCents;
+  }
   // This calculation supports an incomplete selection for the live preview.
   // Unknown or currently unavailable options are excluded from its preview.
   let amount = product.basePriceCents;
@@ -78,7 +86,8 @@ export function calculateUnitPriceCents(
     if (group.priceRole === "base") {
       if (options[0]) amount = options[0].priceCents;
     } else {
-      amount += options.reduce((sum, option) => sum + option.priceCents, 0);
+      const prices = options.map((option) => option.priceCents).sort((a, b) => a - b);
+      amount += prices.slice(group.includedCheapestSelections ?? 0).reduce((sum, price) => sum + price, 0);
       amount += Math.max(0, options.length - (group.includedSelections ?? 0)) *
         (group.additionalSelectionPriceCents ?? 0);
     }

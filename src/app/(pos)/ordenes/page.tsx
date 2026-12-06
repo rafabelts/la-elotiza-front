@@ -26,12 +26,13 @@ function matchesFilter(order: KitchenOrder, filter: Filter) {
   if (filter === "all") return true;
   if (filter === "cancelled") return order.status === "cancelled";
   if (filter === "delivered") return order.status !== "cancelled" && Boolean(order.deliveredAt);
-  return isOrderActiveForPreparation(order);
+  return isOrderActiveForPreparation(order) || (order.status === "preparing" && !order.comanda);
 }
 
 function orderStatus(order: KitchenOrder, preparedCount: number, totalCount: number) {
   if (order.status === "cancelled") return { text: "Cancelada", tone: "neutral" as const };
   if (order.deliveredAt) return { text: "Entregada", tone: "neutral" as const };
+  if (!order.comanda && order.status === "preparing") return { text: "Sin confirmar", tone: "warm" as const };
   if (order.status === "closed") return { text: "Pagada", tone: "neutral" as const };
   if (totalCount > 0 && preparedCount === totalCount) return { text: "Lista, llamar", tone: "ready" as const };
   return { text: "Preparando", tone: "warm" as const };
@@ -183,7 +184,7 @@ export default function OrdersPage() {
                   <ul className="orders-card__lines">
                     {lines.map((line, index) => {
                       const prepared = (order.preparedLineIds ?? []).includes(line.id);
-                      const details = line.productSnapshot.optionGroups.flatMap((group) => {
+                      const details = line.apiDetail ? [line.apiDetail] : line.productSnapshot.optionGroups.flatMap((group) => {
                         const selected = (line.selection[group.id] ?? [])
                           .map((id) => group.options.find((option) => option.id === id)?.label)
                           .filter((label): label is string => Boolean(label));
@@ -218,9 +219,9 @@ export default function OrdersPage() {
                 <div className="orders-card__summary">
                   <progress className="orders-card__progress" max={Math.max(totalCount, 1)} value={preparedCount} aria-label={`Preparación de la ${accessibleOrder}`} />
                   <div className="orders-card__summary-row"><span>{preparedCount} de {totalCount} listos</span><strong>{order.comanda ? currency.format(order.comanda.totalCents / 100) : "Sin comanda"}</strong></div>
-                  {active ? (
+                  {active || order.status === "preparing" ? (
                     <div className="orders-card__actions">
-                      {order.status === "preparing" && order.comanda ? <Button variant="outline" aria-label={`Editar ${accessibleOrder}`} disabled={lifecycle.isPaying || lifecycle.isUpdatingPreparation} onClick={(event) => { editOpenerRef.current = event.currentTarget; setFeedback(null); setEditorOrderId(order.id); }}>Editar</Button> : null}
+                      {order.status === "preparing" ? <Button variant="outline" aria-label={`Editar ${accessibleOrder}`} disabled={lifecycle.isPaying || lifecycle.isUpdatingPreparation} onClick={(event) => { editOpenerRef.current = event.currentTarget; setFeedback(null); setEditorOrderId(order.id); }}>Editar</Button> : null}
                       {canPay ? <Button aria-label={`Cobrar ${accessibleOrder}`} disabled={lifecycle.isPaying || lifecycle.isUpdatingPreparation} onClick={() => { setFeedback(null); setPaymentAttemptOrderId(null); setPaymentOrderId(order.id); }}>Cobrar</Button> : null}
                       {order.status === "preparing" && !canPay ? <p className="orders-card__payment-note">Confirma los cambios para poder cobrar.</p> : null}
                       {order.status === "closed" ? <Button variant="outline" aria-label={`Ver ticket de la ${accessibleOrder}`} onClick={() => setTicketOrder(order)}>Ver ticket</Button> : null}

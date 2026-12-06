@@ -1,4 +1,4 @@
-export type CatalogCategoryId = "esquites" | "elotes" | "especiales" | "bebidas";
+export type CatalogCategoryId = string;
 
 export interface CatalogCategory {
   id: CatalogCategoryId;
@@ -22,6 +22,9 @@ export interface OptionGroup {
   options: readonly CatalogOption[];
   priceRole?: "base" | "additive";
   includedSelections?: number;
+  /** API rules: cheapest selected modifiers are included. */
+  includedCheapestSelections?: number;
+  appliesToSizeId?: string;
   additionalSelectionPriceCents?: number;
 }
 
@@ -33,6 +36,8 @@ export interface CatalogProduct {
   description: string;
   basePriceCents: number;
   optionGroups: readonly OptionGroup[];
+  /** Price persisted with an API order; applies while its selection is unchanged. */
+  pricingSnapshot?: { selection: ProductSelection; unitPriceCents: number };
 }
 
 export interface Catalog {

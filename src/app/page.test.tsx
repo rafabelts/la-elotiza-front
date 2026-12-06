@@ -66,6 +66,33 @@ describe("catalog page", () => {
     expect(water).toHaveFocus();
   });
 
+  it("keeps category colors for API IDs and supplies a palette for unknown categories", async () => {
+    const catalog: Catalog = {
+      categories: [{ id: "101", name: "Esquites" }, { id: "909", name: "Temporada" }],
+      products: [
+        { id: "201", categoryId: "101", name: "Esquite API", description: "Del menú", basePriceCents: 4500, allowsSpecialInstructions: true, optionGroups: [] },
+        { id: "202", categoryId: "909", name: "Especial de temporada", description: "Del menú", basePriceCents: 6000, allowsSpecialInstructions: true, optionGroups: [] },
+      ],
+    };
+    setCatalogReadService({ readCatalog: async () => catalog });
+    const user = userEvent.setup();
+    renderPage();
+    const categories = await screen.findByRole("group", { name: "Categorías del menú" });
+    expect(within(categories).getByRole("button", { name: "Esquites" })).toHaveClass("catalog-filter--active", "catalog-card--esquites");
+    expect(screen.getByRole("button", { name: /Esquite API, / })).toHaveClass("catalog-card--esquites");
+    await user.click(within(categories).getByRole("button", { name: "Temporada" }));
+    const activeFilter = within(categories).getByRole("button", { name: "Temporada" });
+    expect(activeFilter).toHaveAttribute("aria-pressed", "true");
+    const product = screen.getByRole("button", { name: /Especial de temporada, / });
+    const fallbackPalette = [...product.classList].find((name) => /^catalog-card--(esquites|elotes|especiales|bebidas)$/.test(name));
+    expect(fallbackPalette).toBeDefined();
+    if (!fallbackPalette) throw new Error("Expected category fallback palette");
+    expect(activeFilter).toHaveClass(fallbackPalette);
+    expect(screen.queryByRole("button", { name: /Esquite API, / })).not.toBeInTheDocument();
+    expect(catalog.categories.map((category) => category.id)).toEqual(["101", "909"]);
+    expect(catalog.products.map((item) => item.categoryId)).toEqual(["101", "909"]);
+  });
+
   it("retains special instructions for food products, including food listed under Bebidas", async () => {
     const user = userEvent.setup();
     renderPage();
