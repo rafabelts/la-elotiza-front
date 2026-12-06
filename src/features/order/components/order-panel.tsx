@@ -23,10 +23,11 @@ export type OrderPanelProps = {
   onRemoveLine: (lineId: string) => void;
   onResetDraft: () => void;
   orderFolio?: string;
-  confirmationState?: "draft" | "confirmed" | "pending";
+  confirmationState?: "draft" | "confirmed" | "pending" | "closed";
   isSaving?: boolean;
   onConfirm?: () => void;
   onViewComanda?: () => void;
+  onViewTicket?: () => void;
   onCancelOrder?: () => void;
   embeddedEditor?: boolean;
 };
@@ -59,6 +60,7 @@ export function OrderPanel({
   isSaving = false,
   onConfirm,
   onViewComanda,
+  onViewTicket,
   onCancelOrder,
   embeddedEditor = false,
 }: OrderPanelProps) {
@@ -66,6 +68,7 @@ export function OrderPanel({
   const needsName = lines.length > 0 && !customerName.trim();
   const hasDraft = lines.length > 0 || customerName.length > 0;
   const needsConfirmation = confirmationState === "draft" || confirmationState === "pending";
+  const isClosed = confirmationState === "closed";
 
   return (
     <aside aria-label="Orden actual" id="orden-actual" tabIndex={-1} className={`order-panel${embeddedEditor ? " order-panel--embedded" : ""}`}>
@@ -75,6 +78,7 @@ export function OrderPanel({
           {orderFolio && <span className="order-panel__folio">Folio #{shortOrderReference(orderFolio)}{folioDateLabel(orderFolio) ? ` · ${folioDateLabel(orderFolio)}` : ""}</span>}
           {confirmationState === "confirmed" && <Badge tone="warm">En preparación</Badge>}
           {confirmationState === "pending" && <Badge tone="warning">Cambios sin confirmar</Badge>}
+          {isClosed && <Badge tone="neutral">Pagada</Badge>}
         </div>
         <Field
           id={customerId}
@@ -82,7 +86,7 @@ export function OrderPanel({
           placeholder="Ej. Rafa"
           autoComplete="off"
           value={customerName}
-          disabled={isSaving}
+          disabled={isSaving || isClosed}
           onChange={(event) => onCustomerNameChange(event.target.value)}
           error={needsName ? "Falta el nombre para llamar al cliente." : undefined}
         />
@@ -110,7 +114,7 @@ export function OrderPanel({
                     ))}
                   </div>
                   {line.note && <p className="order-line__note">Indicación: {line.note}</p>}
-                  <div className="order-line__actions">
+                  {!isClosed && <div className="order-line__actions">
                     <div role="group" aria-label={`Cantidad de ${lineName}`} className="order-line__quantity">
                       <button type="button" aria-label={`Disminuir cantidad de ${lineName}`} disabled={isSaving} onClick={() => onSetLineQuantity(line.id, line.quantity - 1)}>−</button>
                       <output aria-label={`Cantidad de ${lineName}`}>{line.quantity}</output>
@@ -120,7 +124,7 @@ export function OrderPanel({
                       <Button variant="ghost" disabled={isSaving} onClick={() => onEditLine(line.id)} aria-label={`Editar ${lineName}`}>Editar</Button>
                       <Button variant="ghost" disabled={isSaving} onClick={() => onRemoveLine(line.id)} aria-label={`Quitar ${lineName} de la orden`}>Quitar</Button>
                     </div>
-                  </div>
+                  </div>}
                 </li>
               );
             })}
@@ -139,12 +143,13 @@ export function OrderPanel({
           <Button className="order-panel__confirm" disabled={!onConfirm || !lines.length || !customerName.trim() || !!draftIssue || isSaving} onClick={onConfirm}>
             {isSaving ? "Guardando…" : confirmationState === "pending" ? "Confirmar cambios" : "Confirmar orden"}
           </Button>
-        ) : <p className="order-panel__confirmed" role="status">{embeddedEditor ? "Sin cambios por confirmar." : "Comanda enviada a cocina."}</p>}
+        ) : <p className="order-panel__confirmed" role="status">{isClosed ? "Orden cobrada en efectivo." : embeddedEditor ? "Sin cambios por confirmar." : "Comanda enviada a cocina."}</p>}
+        {isClosed && onViewTicket && <Button variant="outline" className="order-panel__view" onClick={onViewTicket}>Ver ticket</Button>}
         {confirmationState === "confirmed" && !embeddedEditor && <Link className="order-panel__orders-link" href="/ordenes">Ver en Órdenes</Link>}
-        {confirmationState !== "draft" && onViewComanda && (
+        {!isClosed && confirmationState !== "draft" && onViewComanda && (
           <Button variant="outline" className="order-panel__view" onClick={onViewComanda}>Ver comanda</Button>
         )}
-        {hasDraft && onCancelOrder && (
+        {!isClosed && hasDraft && onCancelOrder && (
           <Button variant="danger" className="order-panel__cancel" disabled={isSaving} onClick={onCancelOrder}>Cancelar orden</Button>
         )}
         {!embeddedEditor && hasDraft && (confirmationState !== "draft" || !onCancelOrder) && (

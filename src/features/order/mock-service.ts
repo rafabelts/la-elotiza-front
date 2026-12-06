@@ -1,12 +1,13 @@
 import { createComanda, hasUnconfirmedChanges } from "./lifecycle-rules";
 import { isCatalog } from "@/features/catalog/cache";
-import type { OrderMutationInput } from "./service";
-import type { DraftOrder, KitchenOrder } from "./types";
+import { calculateCashChangeCents } from "@/features/payment/rules";
+import type { CashPaymentInput, OrderMutationInput } from "./service";
+import type { CashSale, DraftOrder, KitchenOrder, Sale } from "./types";
 
 export const orderStorageKey = "la-elotiza:orders:v1";
 
-type StoredOperation = { orderId: string; kind: "confirm" | "cancel"; signature: string; result: KitchenOrder };
-type StoredOrders = { version: 1; orders: KitchenOrder[]; operations: Record<string, StoredOperation> };
+type StoredOperation = { orderId: string; kind: "confirm" | "cancel" | "cash"; signature: string; result: KitchenOrder };
+type StoredOrders = { version: 1; orders: KitchenOrder[]; sales: Sale[]; operations: Record<string, StoredOperation> };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,9 +26,18 @@ function isDraft(value: unknown): value is DraftOrder {
       && typeof line.note === "string");
 }
 
+function isSale(value: unknown): value is Sale {
+  return isRecord(value) && value.method === "cash" && typeof value.orderId === "string"
+    && Number.isSafeInteger(value.totalCents) && Number(value.totalCents) >= 0
+    && Number.isSafeInteger(value.receivedCents) && Number(value.receivedCents) >= Number(value.totalCents)
+    && Number.isSafeInteger(value.changeCents)
+    && Number(value.changeCents) === Number(value.receivedCents) - Number(value.totalCents)
+    && typeof value.paidAt === "string" && Number.isFinite(Date.parse(value.paidAt));
+}
+
 function isOrder(value: unknown): value is KitchenOrder {
   return isRecord(value) && typeof value.id === "string" && typeof value.folio === "string"
-    && (value.status === "preparing" || value.status === "cancelled")
+    && (value.status === "preparing" || value.status === "cancelled" || value.status === "closed")
     && Number.isSafeInteger(value.revision) && isDraft(value.draft)
     && (value.comanda === null || (isRecord(value.comanda)
       && typeof value.comanda.customerName === "string"
@@ -35,6 +45,10 @@ function isOrder(value: unknown): value is KitchenOrder {
       && Number.isSafeInteger(value.comanda.totalCents)
       && Number.isSafeInteger(value.comanda.revision)
       && typeof value.comanda.confirmedAt === "string"))
+    && (value.sale === undefined || value.sale === null || isSale(value.sale))
+    && (value.status !== "closed" || (isSale(value.sale) && isRecord(value.comanda)
+      && value.sale.orderId === value.id && value.sale.totalCents === value.comanda.totalCents))
+    && (value.status === "closed" || value.sale === undefined || value.sale === null)
     && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
     && typeof value.updatedAt === "string" && Number.isFinite(Date.parse(value.updatedAt));
 }
@@ -100,17 +114,22 @@ function normalizeFolios(orders: KitchenOrder[], operations: Record<string, Stor
   };
 }
 
+function normalizeOrder(order: KitchenOrder): KitchenOrder {
+  return { ...order, sale: order.sale ?? null };
+}
+
 function readStore(): StoredOrders {
-  if (typeof window === "undefined") return { version: 1, orders: [], operations: {} };
+  if (typeof window === "undefined") return { version: 1, orders: [], sales: [], operations: {} };
   const raw = window.localStorage.getItem(orderStorageKey);
-  if (!raw) return { version: 1, orders: [], operations: {} };
+  if (!raw) return { version: 1, orders: [], sales: [], operations: {} };
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error("No se pudo leer el registro de órdenes de este dispositivo."); }
   if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.orders)
     || !parsed.orders.every(isOrder) || !isRecord(parsed.operations)
+    || (parsed.sales !== undefined && (!Array.isArray(parsed.sales) || !parsed.sales.every(isSale)))
     || !Object.values(parsed.operations).every((value) => isRecord(value)
       && typeof value.orderId === "string"
-      && (value.kind === "confirm" || value.kind === "cancel")
+      && (value.kind === "confirm" || value.kind === "cancel" || value.kind === "cash")
       && typeof value.signature === "string" && isOrder(value.result))) {
     throw new Error("El registro de órdenes de este dispositivo es inválido.");
   }
@@ -119,9 +138,17 @@ function readStore(): StoredOrders {
   if (new Set(ids).size !== ids.length || new Set(folios).size !== folios.length) {
     throw new Error("El registro de órdenes contiene identificadores duplicados.");
   }
-  const normalized = normalizeFolios(parsed.orders as KitchenOrder[], parsed.operations as Record<string, StoredOperation>);
+  const normalized = normalizeFolios((parsed.orders as KitchenOrder[]).map(normalizeOrder), parsed.operations as Record<string, StoredOperation>);
+  const sales: Sale[] = (parsed.sales as Sale[] | undefined) ?? [];
+  const closed = normalized.orders.filter((order) => order.status === "closed");
+  if (closed.length !== sales.length || new Set(sales.map((sale) => sale.orderId)).size !== sales.length
+    || closed.some((order) => !sales.some((sale) => sale.orderId === order.id
+      && JSON.stringify(sale) === JSON.stringify(order.sale)))) {
+    throw new Error("El registro de ventas de este dispositivo es inconsistente.");
+  }
   return {
     version: 1, orders: normalized.orders,
+    sales,
     operations: normalized.operations,
   };
 }
@@ -132,11 +159,14 @@ function writeStore(store: StoredOrders): void {
   catch { throw new Error("No se pudo guardar la orden en este dispositivo."); }
 }
 
-function signature(input: OrderMutationInput): string {
-  return JSON.stringify({ orderId: input.orderId, draft: input.draft });
+type MutationInput = OrderMutationInput | CashPaymentInput;
+
+function signature(input: MutationInput): string {
+  if ("draft" in input) return JSON.stringify({ orderId: input.orderId, draft: input.draft });
+  return JSON.stringify({ orderId: input.orderId, receivedCents: input.receivedCents });
 }
 
-function existingOperation(store: StoredOrders, kind: StoredOperation["kind"], input: OrderMutationInput): KitchenOrder | null {
+function existingOperation(store: StoredOrders, kind: StoredOperation["kind"], input: MutationInput): KitchenOrder | null {
   const operation = store.operations[input.requestId];
   if (!operation) return null;
   if (operation.kind !== kind || operation.signature !== signature(input)) {
@@ -145,7 +175,7 @@ function existingOperation(store: StoredOrders, kind: StoredOperation["kind"], i
   if (!store.orders.some((candidate) => candidate.id === operation.orderId)) {
     throw new Error("El registro de órdenes es inconsistente.");
   }
-  return operation.result;
+  return normalizeOrder(operation.result);
 }
 
 function makeId(orders: KitchenOrder[]): string {
@@ -159,14 +189,16 @@ function currentOrder(store: StoredOrders, input: OrderMutationInput): KitchenOr
   const order = store.orders.find((candidate) => candidate.id === input.orderId);
   if (!order) throw new Error("La orden ya no está disponible.");
   if (order.status === "cancelled") throw new Error("La orden está cancelada y no puede modificarse.");
+  if (order.status === "closed") throw new Error("La orden está cerrada y no puede modificarse.");
   if (input.expectedRevision !== order.revision) throw new Error("La orden cambió. Actualiza la pantalla antes de continuar.");
   return order;
 }
 
-function saveOrder(store: StoredOrders, order: KitchenOrder, kind: StoredOperation["kind"], input: OrderMutationInput): KitchenOrder {
+function saveOrder(store: StoredOrders, order: KitchenOrder, kind: StoredOperation["kind"], input: MutationInput, sale?: Sale): KitchenOrder {
   const next: StoredOrders = {
     version: 1,
     orders: [...store.orders.filter((candidate) => candidate.id !== order.id), order],
+    sales: sale ? [...store.sales, sale] : store.sales,
     operations: { ...store.operations, [input.requestId]: { orderId: order.id, kind, signature: signature(input), result: order } },
   };
   writeStore(next);
@@ -175,6 +207,10 @@ function saveOrder(store: StoredOrders, order: KitchenOrder, kind: StoredOperati
 
 export async function listMockOrders(): Promise<KitchenOrder[]> {
   return structuredClone(readStore().orders);
+}
+
+export async function listMockSales(): Promise<Sale[]> {
+  return structuredClone(readStore().sales);
 }
 
 export async function confirmMockOrder(input: OrderMutationInput, clock: () => Date = () => new Date()): Promise<KitchenOrder> {
@@ -192,7 +228,7 @@ export async function confirmMockOrder(input: OrderMutationInput, clock: () => D
   const comanda = createComanda(draft, revision, now);
   const order: KitchenOrder = {
     id, folio: existing?.folio ?? nextFolio(store.orders, date), status: "preparing", revision,
-    draft, comanda,
+    draft, comanda, sale: null,
     createdAt: existing?.createdAt ?? now, updatedAt: now,
   };
   return saveOrder(store, order, "confirm", input);
@@ -210,8 +246,33 @@ export async function cancelMockOrder(input: OrderMutationInput, clock: () => Da
   const order: KitchenOrder = {
     id, folio: existing?.folio ?? nextFolio(store.orders, date), status: "cancelled",
     revision: (existing?.revision ?? 0) + 1,
-    draft: structuredClone(input.draft), comanda: existing?.comanda ?? null,
+    draft: structuredClone(input.draft), comanda: existing?.comanda ?? null, sale: null,
     createdAt: existing?.createdAt ?? now, updatedAt: now,
   };
   return saveOrder(store, order, "cancel", input);
+}
+
+export async function payCashMockOrder(input: CashPaymentInput, clock: () => Date = () => new Date()): Promise<KitchenOrder> {
+  if (!input.requestId) throw new Error("Falta el identificador de la operación.");
+  const store = readStore();
+  const replay = existingOperation(store, "cash", input);
+  if (replay) return structuredClone(replay);
+  const existing = store.orders.find((candidate) => candidate.id === input.orderId);
+  if (!existing) throw new Error("La orden ya no está disponible.");
+  if (existing.status === "closed") throw new Error("La orden ya está cobrada.");
+  if (existing.status === "cancelled") throw new Error("La orden cancelada no puede cobrarse.");
+  if (!existing.comanda) throw new Error("Confirma la orden antes de cobrar.");
+  if (existing.revision !== input.expectedRevision) throw new Error("La orden cambió. Actualiza la pantalla antes de cobrar.");
+  if (hasUnconfirmedChanges(existing.draft, existing)) throw new Error("Confirma los cambios antes de cobrar.");
+  const changeCents = calculateCashChangeCents(existing.comanda.totalCents, input.receivedCents);
+  const paidAt = clock().toISOString();
+  const sale: CashSale = {
+    orderId: existing.id, method: "cash", totalCents: existing.comanda.totalCents,
+    receivedCents: input.receivedCents, changeCents, paidAt,
+  };
+  const order: KitchenOrder = {
+    ...existing, status: "closed", revision: existing.revision + 1,
+    sale, updatedAt: paidAt,
+  };
+  return saveOrder(store, order, "cash", input, sale);
 }

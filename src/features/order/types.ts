@@ -45,10 +45,29 @@ export interface KitchenOrder {
   id: string;
   // Date-scoped local folio; the backend must assign shared folios.
   folio: string;
-  status: "preparing" | "cancelled";
+  status: "preparing" | "cancelled" | "closed";
   revision: number;
   draft: DraftOrder;
   comanda: Comanda | null;
+  // Optional for compatibility with orders saved before cash payment existed.
+  sale?: CashSale | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface CashSale {
+  orderId: string;
+  method: "cash";
+  totalCents: number;
+  receivedCents: number;
+  changeCents: number;
+  paidAt: string;
+}
+
+export type Sale = CashSale;
+
+export type SaleTicket = CashSale & {
+  folio: string;
+  customerName: string;
+  lines: DraftLine[];
+};

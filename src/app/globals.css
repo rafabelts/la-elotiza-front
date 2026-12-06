@@ -254,6 +254,34 @@
   .comanda-dialog__actions, .cancel-dialog__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.125rem; }
   .cancel-dialog__error { border-radius: var(--radius-input); background: #fce8e6; padding: 0.75rem; color: var(--color-danger); font-size: 0.875rem; }
 
+  .cash-dialog { width: min(35rem, calc(100% - 2rem)); }
+  .cash-dialog__reference { margin: 0 0 0.75rem; color: var(--color-muted); font-size: 0.8125rem; font-weight: 700; }
+  .cash-dialog__summary, .cash-dialog__change { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
+  .cash-dialog__summary { margin-bottom: 1rem; font-weight: 700; }
+  .cash-dialog__summary strong, .cash-dialog__change output { font-size: 1.75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cash-dialog__method { margin: 0 0 1.25rem; border-radius: var(--radius-input); background: var(--color-surface-muted); padding: 0.65rem 0.875rem; font-size: 0.875rem; font-weight: 700; }
+  .cash-dialog__input { min-height: 3.25rem; font-size: 1.375rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cash-dialog__exact { margin-top: 0.625rem; }
+  .cash-dialog__change { margin-top: 1.25rem; border-top: 1px solid var(--color-line); padding-top: 0.875rem; font-weight: 700; }
+  .cash-dialog__error, .ticket-dialog__error { margin: 0.875rem 0 0; border-radius: var(--radius-input); background: #fce8e6; padding: 0.75rem; color: var(--color-danger); font-size: 0.875rem; line-height: 1.4; }
+  .cash-dialog__actions, .ticket-dialog__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
+  .ticket-dialog { width: min(29rem, calc(100% - 2rem)); }
+  .ticket-dialog__intro, .ticket-dialog__status { margin: 0 0 1rem; color: var(--color-muted); font-size: 0.875rem; line-height: 1.5; }
+  .ticket-dialog__status { margin: 0.75rem 0 0; }
+  .ticket-paper { min-width: 0; border: 1px dashed #d8d4cc; border-radius: 0.875rem; background: var(--color-background); padding: 1.25rem; font-family: ui-monospace, Menlo, monospace; font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .ticket-paper__header { display: grid; justify-items: center; gap: 0.125rem; text-align: center; }
+  .ticket-paper__header strong { font-size: 1.125rem; letter-spacing: 0.06em; }
+  .ticket-paper__header span, .ticket-paper__header time { color: var(--color-muted); font-size: 0.75rem; }
+  .ticket-paper__customer { margin: 0.875rem 0; border: 1px solid var(--color-ink); border-radius: 0.5rem; padding: 0.5rem; font-weight: 800; text-align: center; text-transform: uppercase; }
+  .ticket-paper__lines { margin: 0; padding: 0; list-style: none; }
+  .ticket-paper__lines li { display: grid; gap: 0.125rem; border-top: 1px solid var(--color-line); padding: 0.5rem 0; }
+  .ticket-paper__lines li span { color: var(--color-muted); }
+  .ticket-paper__totals { margin: 0.5rem 0 0; border-top: 1px dashed var(--color-ink); padding-top: 0.5rem; }
+  .ticket-paper__totals div { display: flex; justify-content: space-between; gap: 0.75rem; }
+  .ticket-paper__totals dt { font-weight: 700; }
+  .ticket-paper__totals dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+  .ticket-paper__totals div:first-child { font-size: 1rem; font-weight: 800; }
+
   .orders-screen { width: 100%; max-width: 77.5rem; margin-inline: auto; padding: 1.75rem 1.75rem 3.75rem; }
   .orders-screen__header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1rem; margin-bottom: 1.375rem; }
   .orders-screen__header h1 { margin: 0; font-size: 1.5rem; font-weight: 800; }
@@ -283,6 +311,7 @@
   .orders-card__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.875rem; }
   .orders-card__actions .ui-button { flex: 1 1 auto; }
   .orders-card__actions .orders-card__cancel { flex: 0 0 100%; margin-top: 0.125rem; }
+  .orders-card__payment-notice { flex: 1 0 100%; margin: 0; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.4; }
   .order-editor-dialog { width: min(70rem, calc(100% - 2rem)); }
   .order-editor__hint { margin: 0 0 1rem; color: var(--color-muted); font-size: 0.875rem; line-height: 1.5; }
   .order-editor__layout { display: grid; gap: 1rem; align-items: start; }
@@ -321,6 +350,15 @@
     .orders-screen { padding: 1.25rem 1rem 2.5rem; }
     .orders-filters { width: 100%; border-radius: var(--radius-input); }
     .orders-filters__button { flex: 1 1 auto; }
-    .comanda-dialog__actions .ui-button, .cancel-dialog__actions .ui-button { flex: 1 1 auto; }
+    .comanda-dialog__actions .ui-button, .cancel-dialog__actions .ui-button, .cash-dialog__actions .ui-button, .ticket-dialog__actions .ui-button { flex: 1 1 auto; }
   }
+}
+
+@media print {
+  @page { margin: 8mm; }
+  body * { visibility: hidden !important; }
+  .ticket-paper, .ticket-paper * { visibility: visible !important; }
+  .ticket-dialog { overflow: visible; max-height: none; }
+  .ticket-paper { position: fixed; top: 0; left: 0; width: 80mm; max-width: 100%; border: 0; border-radius: 0; background: #fff; padding: 0; color: #000; }
+  .ticket-paper__header span, .ticket-paper__header time, .ticket-paper__lines li span { color: #000; }
 }
