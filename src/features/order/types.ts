@@ -31,3 +31,24 @@ export interface DraftSummary {
   canConfirm: boolean;
   draftIssue: string | null;
 }
+
+// Provisional browser-mock contracts. The backend order contract is pending.
+export interface Comanda {
+  customerName: string;
+  lines: DraftLine[];
+  totalCents: number;
+  revision: number;
+  confirmedAt: string;
+}
+
+export interface KitchenOrder {
+  id: string;
+  // Date-scoped local folio; the backend must assign shared folios.
+  folio: string;
+  status: "preparing" | "cancelled";
+  revision: number;
+  draft: DraftOrder;
+  comanda: Comanda | null;
+  createdAt: string;
+  updatedAt: string;
+}

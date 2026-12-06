@@ -6,10 +6,10 @@ import {
   addDraftLine, createDraft, removeDraftLine, setCustomerName,
   setDraftLineQuantity, summarizeDraft, updateDraftLine,
 } from "./rules";
-import type { DraftLineInput } from "./types";
+import type { DraftLineInput, DraftOrder } from "./types";
 
-export function useDraftOrder(catalog: Catalog) {
-  const [draft, setDraft] = useState(createDraft);
+export function useDraftOrder(catalog: Catalog, initialDraft?: DraftOrder) {
+  const [draft, setDraft] = useState(() => initialDraft ? structuredClone(initialDraft) : createDraft());
   const draftRef = useRef(draft);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const summary = summarizeDraft(draft, catalog);
@@ -39,6 +39,7 @@ export function useDraftOrder(catalog: Catalog) {
     updateLine: (id: string, input: DraftLineInput) => commit((current) => updateDraftLine(current, catalog, id, input)),
     setLineQuantity: (id: string, quantity: number) => commit((current) => setDraftLineQuantity(current, catalog, id, quantity)),
     removeLine: (id: string) => commit((current) => removeDraftLine(current, id)),
+    loadDraft: (nextDraft: DraftOrder) => commit(() => structuredClone(nextDraft)),
     resetDraft: () => commit(() => createDraft()),
   };
 }
