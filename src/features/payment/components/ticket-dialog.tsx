@@ -65,9 +65,11 @@ export function TicketDialog({ order, open, onClose }: {
         </ul>
         <dl className="ticket-paper__totals">
           <div><dt>Total</dt><dd>{currency.format(ticket.totalCents / 100)}</dd></div>
-          <div><dt>Método</dt><dd>Efectivo</dd></div>
-          <div><dt>Recibido</dt><dd>{currency.format(ticket.receivedCents / 100)}</dd></div>
-          <div><dt>Cambio</dt><dd>{currency.format(ticket.changeCents / 100)}</dd></div>
+          <div><dt>Método</dt><dd>{ticket.method === "cash" ? "Efectivo" : "Transferencia"}</dd></div>
+          {ticket.method === "cash" ? <>
+            <div><dt>Recibido</dt><dd>{currency.format(ticket.receivedCents / 100)}</dd></div>
+            <div><dt>Cambio</dt><dd>{currency.format(ticket.changeCents / 100)}</dd></div>
+          </> : <div><dt>Concepto</dt><dd className="ticket-paper__concept">{ticket.concept}</dd></div>}
         </dl>
       </section>
       {printError && <p role="alert" className="ticket-dialog__error">{printError}</p>}

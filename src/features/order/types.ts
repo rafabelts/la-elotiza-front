@@ -50,7 +50,7 @@ export interface KitchenOrder {
   draft: DraftOrder;
   comanda: Comanda | null;
   // Optional for compatibility with orders saved before cash payment existed.
-  sale?: CashSale | null;
+  sale?: Sale | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -64,9 +64,17 @@ export interface CashSale {
   paidAt: string;
 }
 
-export type Sale = CashSale;
+export interface TransferSale {
+  orderId: string;
+  method: "transfer";
+  totalCents: number;
+  concept: string;
+  paidAt: string;
+}
 
-export type SaleTicket = CashSale & {
+export type Sale = CashSale | TransferSale;
+
+export type SaleTicket = Sale & {
   folio: string;
   customerName: string;
   lines: DraftLine[];

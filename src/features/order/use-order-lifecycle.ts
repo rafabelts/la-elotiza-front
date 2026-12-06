@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelOrder, confirmOrder, listOrders, payCashOrder, type CashPaymentInput, type OrderMutationInput } from "./service";
+import { cancelOrder, confirmOrder, listOrders, payCashOrder, payTransferOrder, type CashPaymentInput, type OrderMutationInput, type TransferPaymentInput } from "./service";
 import type { DraftOrder, KitchenOrder } from "./types";
 
 export const ordersQueryKey = ["orders"] as const;
@@ -22,9 +22,11 @@ export function useOrderLifecycle() {
     onSuccess: cacheOrder,
   });
   const paymentMutation = useMutation({ mutationFn: payCashOrder, onSuccess: cacheOrder });
+  const transferMutation = useMutation({ mutationFn: payTransferOrder, onSuccess: cacheOrder });
   const inFlight = useRef<{ key: string; promise: Promise<KitchenOrder> } | null>(null);
   const retryOperation = useRef<{ key: string; requestId: string } | null>(null);
   const retryPayment = useRef<{ key: string; requestId: string } | null>(null);
+  const retryTransfer = useRef<{ key: string; requestId: string } | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
@@ -86,6 +88,35 @@ export function useOrderLifecycle() {
     return promise;
   }
 
+  function payTransfer(orderId: string): Promise<KitchenOrder> {
+    const key = JSON.stringify({ kind: "transfer", orderId });
+    if (inFlight.current) {
+      if (inFlight.current.key === key) return inFlight.current.promise;
+      return Promise.reject(new Error("Espera a que termine la operación actual."));
+    }
+    if (retryTransfer.current?.key !== key) retryTransfer.current = { key, requestId: crypto.randomUUID() };
+    const current = queryClient.getQueryData<KitchenOrder[]>(ordersQueryKey)?.find((candidate) => candidate.id === orderId);
+    if (!current) {
+      const error = new Error("La orden ya no está disponible. Actualiza la pantalla.");
+      setPaymentError(error.message);
+      return Promise.reject(error);
+    }
+    setPaymentError(null);
+    const input: TransferPaymentInput = {
+      orderId, expectedRevision: current.revision,
+      requestId: retryTransfer.current.requestId,
+    };
+    const promise = transferMutation.mutateAsync(input).then((order) => {
+      retryTransfer.current = null;
+      return order;
+    }).catch((error: unknown) => {
+      setPaymentError(error instanceof Error ? error.message : "No se pudo cobrar la orden.");
+      throw error;
+    }).finally(() => { inFlight.current = null; });
+    inFlight.current = { key, promise };
+    return promise;
+  }
+
   return {
     orders: ordersQuery.data ?? [],
     isLoading: ordersQuery.isPending,
@@ -93,10 +124,11 @@ export function useOrderLifecycle() {
     refresh: ordersQuery.refetch,
     isSaving: mutation.isPending,
     mutationError,
-    isPaying: paymentMutation.isPending,
+    isPaying: paymentMutation.isPending || transferMutation.isPending,
     paymentError,
     confirm: (draft: DraftOrder, orderId?: string) => perform("confirm", draft, orderId),
     cancel: (draft: DraftOrder, orderId?: string) => perform("cancel", draft, orderId),
     payCash,
+    payTransfer,
   };
 }

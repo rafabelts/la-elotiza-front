@@ -48,14 +48,18 @@ export default function OrdersPage() {
   const orderToCancel = lifecycle.orders.find((order) => order.id === cancelOrderId) ?? null;
   const orderToPay = lifecycle.orders.find((order) => order.id === paymentOrderId) ?? null;
 
-  async function pay(order: KitchenOrder, receivedCents: number) {
+  async function pay(order: KitchenOrder, method: "cash" | "transfer", receivedCents?: number) {
+    if (method === "cash" && receivedCents === undefined) return;
     setPaymentAttemptOrderId(order.id);
     try {
-      const paid = await lifecycle.payCash(order.id, receivedCents);
+      const paid = method === "cash"
+        ? await lifecycle.payCash(order.id, receivedCents ?? 0)
+        : await lifecycle.payTransfer(order.id);
       setPaymentOrderId(null);
       setPaymentAttemptOrderId(null);
+      setFilter("all");
       setTicketOrder(paid);
-      setFeedback({ kind: "success", message: `Se cobró ${orderDisplayName(paid)} en efectivo.` });
+      setFeedback({ kind: "success", message: `Se cobró ${orderDisplayName(paid)} por ${method === "cash" ? "efectivo" : "transferencia"}.` });
     } catch {
       // The payment error remains in the dialog for retry.
     }
@@ -113,7 +117,7 @@ export default function OrdersPage() {
             });
             return <li key={line.id}><div className="orders-card__line-readonly"><span className="orders-card__line-content"><span className="orders-card__line-title">{line.quantity} × {line.productSnapshot.name}</span>{details.map((detail) => <small key={detail}>{detail}</small>)}{line.note ? <span className="orders-card__note">Indicación: {line.note}</span> : null}</span></div></li>;
           })}</ul> : <p className="orders-card__no-lines">Sin productos en la comanda.</p>}
-          <div className="orders-card__summary"><div className="orders-card__summary-row"><span>{order.status === "cancelled" ? "Orden cancelada" : order.status === "closed" ? "Pagada en efectivo" : "Por cobrar"}</span><strong>{order.comanda ? currency.format(order.comanda.totalCents / 100) : "Sin comanda"}</strong></div>
+          <div className="orders-card__summary"><div className="orders-card__summary-row"><span>{order.status === "cancelled" ? "Orden cancelada" : order.status === "closed" ? order.sale?.method === "transfer" ? "Pagada por transferencia" : "Pagada en efectivo" : "Por cobrar"}</span><strong>{order.comanda ? currency.format(order.comanda.totalCents / 100) : "Sin comanda"}</strong></div>
             {order.status === "preparing" ? <div className="orders-card__actions">
               {order.comanda ? <Button variant="outline" aria-label={`Editar ${accessibleOrder}`} disabled={lifecycle.isSaving} onClick={(event) => { editOpenerRef.current = event.currentTarget; setFeedback(null); setEditorOrderId(order.id); }}>Editar</Button> : null}
               {order.comanda && !hasPendingChanges ? <Button aria-label={`Cobrar ${accessibleOrder}`} disabled={lifecycle.isSaving || lifecycle.isPaying} onClick={(event) => { paymentOpenerRef.current = event.currentTarget; setFeedback(null); setPaymentAttemptOrderId(null); setPaymentOrderId(order.id); }}>Cobrar</Button> : null}
@@ -126,7 +130,7 @@ export default function OrdersPage() {
     </div> : null}
     {editorOrder && <OrderEditorDialog key={editorOrder.id} order={editorOrder} onClose={() => setEditorOrderId(null)} onSaved={(folio, customerName) => { setEditorOrderId(null); setFeedback({ kind: "success", message: `Comanda de ${customerName} (folio ${shortOrderReference(folio)}${folioDateLabel(folio) ? ` del ${folioDateLabel(folio)}` : ""}) actualizada en cocina.` }); window.setTimeout(() => editOpenerRef.current?.focus(), 0); }} />}
     {orderToCancel?.status === "preparing" ? <CancelOrderDialog open folio={orderToCancel.folio} customerName={orderToCancel.comanda?.customerName || orderToCancel.draft.customerName} isSaving={lifecycle.isSaving} error={cancelError} onClose={closeCancel} onConfirm={() => { void cancel(orderToCancel); }} /> : null}
-    {orderToPay?.status === "preparing" ? <CashPaymentDialog key={orderToPay.id} order={orderToPay} open isPaying={lifecycle.isPaying} error={paymentAttemptOrderId === orderToPay.id ? lifecycle.paymentError : null} onClose={() => { if (lifecycle.isPaying) return; setPaymentOrderId(null); window.setTimeout(() => paymentOpenerRef.current?.focus(), 0); }} onPay={(receivedCents) => { void pay(orderToPay, receivedCents); }} /> : null}
+    {orderToPay?.status === "preparing" ? <CashPaymentDialog key={orderToPay.id} order={orderToPay} open isPaying={lifecycle.isPaying} error={paymentAttemptOrderId === orderToPay.id ? lifecycle.paymentError : null} onClose={() => { if (lifecycle.isPaying) return; setPaymentOrderId(null); window.setTimeout(() => paymentOpenerRef.current?.focus(), 0); }} onPay={(receivedCents) => { void pay(orderToPay, "cash", receivedCents); }} onPayTransfer={() => { void pay(orderToPay, "transfer"); }} /> : null}
     <TicketDialog order={ticketOrder} open={ticketOrder !== null} onClose={() => { setTicketOrder(null); window.setTimeout(() => (ticketOpenerRef.current ?? paymentOpenerRef.current)?.focus(), 0); }} />
   </main>;
 }

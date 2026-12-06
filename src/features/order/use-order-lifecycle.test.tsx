@@ -82,3 +82,42 @@ it("shares an in-flight cash payment and reuses its request ID after an ambiguou
   expect(payCash.mock.calls[1][0].requestId).toBe(payCash.mock.calls[0][0].requestId);
   await waitFor(() => expect(result.current.orders[0]?.status).toBe("closed"));
 });
+
+it("shares an in-flight transfer payment and reuses its request ID after a lost response", async () => {
+  const catalog = await readMockCatalog();
+  const draft = setCustomerName(addDraftLine(createDraft(), catalog,
+    { productId: "agua", selection: {}, quantity: 1, note: "" }, "water"), "Ana");
+  const prepared: KitchenOrder = { id: "order-transfer", folio: "#20261205-0001", status: "preparing", revision: 1,
+    draft, comanda: { customerName: "Ana", lines: draft.lines, totalCents: 1500,
+      revision: 1, confirmedAt: "2026-12-05T00:00:00.000Z" }, sale: null,
+    createdAt: "2026-12-05T00:00:00.000Z", updatedAt: "2026-12-05T00:00:00.000Z" };
+  const paid: KitchenOrder = { ...prepared, status: "closed", revision: 2,
+    sale: { orderId: prepared.id, method: "transfer", totalCents: 1500,
+      concept: "LE-20261205-0001", paidAt: "2026-12-05T01:00:00.000Z" } };
+  let finish: ((order: KitchenOrder) => void) | undefined;
+  const payTransfer = vi.fn().mockRejectedValueOnce(new Error("response lost")).mockImplementationOnce(() =>
+    new Promise<KitchenOrder>((resolve) => { finish = resolve; }));
+  let stored = [prepared];
+  setOrderService({ list: async () => stored, confirm: async () => { throw new Error("unexpected"); },
+    cancel: async () => { throw new Error("unexpected"); }, payTransfer });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result } = renderHook(() => useOrderLifecycle(), { wrapper });
+  await waitFor(() => expect(result.current.orders).toHaveLength(1));
+  await act(async () => {
+    await expect(result.current.payTransfer(prepared.id)).rejects.toThrow("response lost");
+  });
+  expect(result.current.paymentError).toBe("response lost");
+  const first = result.current.payTransfer(prepared.id);
+  const second = result.current.payTransfer(prepared.id);
+  expect(second).toBe(first);
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => {
+    stored = [paid];
+    finish?.(paid);
+    expect(await first).toEqual(paid);
+  });
+  expect(payTransfer).toHaveBeenCalledTimes(2);
+  expect(payTransfer.mock.calls[1][0].requestId).toBe(payTransfer.mock.calls[0][0].requestId);
+  await waitFor(() => expect(result.current.orders[0]?.status).toBe("closed"));
+});
