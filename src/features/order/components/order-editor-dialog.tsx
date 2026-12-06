@@ -50,7 +50,7 @@ function LoadedOrderEditor({ order, catalog, onClose, onSaved }: Props & { catal
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const [saveAttempted, setSaveAttempted] = useState(false);
-  const editable = order.status === "preparing" && Boolean(order.comanda);
+  const editable = order.status === "preparing";
   const changed = hasUnconfirmedChanges(draft.draft, order);
   const category = catalog.categories.find((item) => item.id === categoryId) ?? catalog.categories[0];
   const products = catalog.products.filter((item) => item.categoryId === category?.id);

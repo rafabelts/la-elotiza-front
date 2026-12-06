@@ -47,4 +47,18 @@ describe("transfer concept and sharing", () => {
     const corruptedSale = { ...closed.sale, concept: "wrong" };
     expect(() => createSaleTicket({ ...closed, sale: corruptedSale })).toThrow(/ticket/);
   });
+
+  it("accepts the backend concept and folio format without generating a local concept", async () => {
+    window.localStorage.clear();
+    const catalog = await readMockCatalog();
+    const draft = setCustomerName(addDraftLine(createDraft(), catalog,
+      { productId: "agua", selection: {}, quantity: 1, note: "" }, "water"), "Ana");
+    const prepared = await confirmMockOrder({ draft, requestId: "api-ticket-confirm" });
+    const closed = await payTransferMockOrder({ orderId: prepared.id, expectedRevision: 1, requestId: "api-ticket-pay" });
+    if (closed.sale?.method !== "transfer") throw new Error("Expected a transfer sale");
+    const backendOrder = { ...closed, folio: "0612-0001", sale: { ...closed.sale, concept: "ELO-0612-0001-ANA" },
+      transferDetails: { concept: "ELO-0612-0001-ANA", message: "Paga por transferencia", whatsappUrl: "https://wa.me/?text=API" } };
+    expect(createSaleTicket(backendOrder)).toMatchObject({ folio: "0612-0001", concept: "ELO-0612-0001-ANA" });
+    expect(() => createSaleTicket({ ...backendOrder, sale: { ...backendOrder.sale, concept: "wrong" } })).toThrow(/ticket/);
+  });
 });

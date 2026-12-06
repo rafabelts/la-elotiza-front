@@ -10,6 +10,7 @@ export interface DraftLineInput {
 export interface DraftLine extends DraftLineInput {
   id: string;
   productSnapshot: CatalogProduct;
+  apiDetail?: string;
 }
 
 export interface DraftOrder {
@@ -32,7 +33,7 @@ export interface DraftSummary {
   draftIssue: string | null;
 }
 
-// Provisional browser-mock contracts. The backend order contract is pending.
+// Frontend domain models; REST DTOs are translated by api-service.ts.
 export interface Comanda {
   customerName: string;
   lines: DraftLine[];
@@ -43,10 +44,11 @@ export interface Comanda {
 
 export interface KitchenOrder {
   id: string;
-  // Date-scoped local folio; the backend must assign shared folios.
+  // Assigned by the backend in API mode; the demo store uses local dated folios.
   folio: string;
   status: "preparing" | "cancelled" | "closed";
   revision: number;
+  pendingConfirmation?: boolean;
   draft: DraftOrder;
   comanda: Comanda | null;
   // Optional for compatibility with orders saved before cash payment existed.
@@ -54,6 +56,7 @@ export interface KitchenOrder {
   // Optional for compatibility with orders created before preparation tracking.
   preparedLineIds?: string[];
   deliveredAt?: string | null;
+  transferDetails?: { concept: string; message: string; whatsappUrl: string };
   createdAt: string;
   updatedAt: string;
 }

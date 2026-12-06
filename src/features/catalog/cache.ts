@@ -1,8 +1,8 @@
-import type { Catalog, CatalogCategoryId } from "./types";
+import { isMockData } from "@/lib/api/config";
+import type { Catalog } from "./types";
 
-export const catalogStorageKey = "la-elotiza:catalog:v1";
+export const catalogStorageKey = isMockData() ? "la-elotiza:catalog:v1" : "la-elotiza:api:catalog:v1";
 const schemaVersion = 1;
-const categoryIds: readonly CatalogCategoryId[] = ["esquites", "elotes", "especiales", "bebidas"];
 
 export interface CatalogLoad {
   catalog: Catalog;
@@ -41,6 +41,8 @@ function isOptionGroup(value: unknown): boolean {
     && (value.maxSelections === undefined || isNonnegativeInteger(value.maxSelections))
     && Array.isArray(value.options) && value.options.every(isOption)
     && (value.priceRole === undefined || value.priceRole === "base" || value.priceRole === "additive")
+    && (value.appliesToSizeId === undefined || isNonemptyString(value.appliesToSizeId))
+    && (value.includedCheapestSelections === undefined || isNonnegativeInteger(value.includedCheapestSelections))
     && (value.includedSelections === undefined || isNonnegativeInteger(value.includedSelections))
     && (value.additionalSelectionPriceCents === undefined || isNonnegativeInteger(value.additionalSelectionPriceCents));
 }
@@ -49,12 +51,12 @@ export function isCatalog(value: unknown): value is Catalog {
   return isRecord(value)
     && Array.isArray(value.categories)
     && value.categories.every((category: unknown) => isRecord(category)
-      && categoryIds.some((id) => id === category.id)
+      && isNonemptyString(category.id)
       && isNonemptyString(category.name))
     && Array.isArray(value.products)
     && value.products.every((product: unknown) => isRecord(product)
       && isNonemptyString(product.id)
-      && categoryIds.some((id) => id === product.categoryId)
+      && isNonemptyString(product.categoryId)
       && typeof product.allowsSpecialInstructions === "boolean"
       && isNonemptyString(product.name)
       && typeof product.description === "string"

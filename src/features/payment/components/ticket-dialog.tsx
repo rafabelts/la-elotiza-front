@@ -10,6 +10,7 @@ import type { KitchenOrder, SaleTicket } from "@/features/order/types";
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
 function optionDetails(line: NonNullable<KitchenOrder["comanda"]>["lines"][number]): string[] {
+  if (line.apiDetail) return [line.apiDetail];
   return line.productSnapshot.optionGroups.flatMap((group) => {
     const selected = (line.selection[group.id] ?? [])
       .map((id) => group.options.find((option) => option.id === id)?.label)

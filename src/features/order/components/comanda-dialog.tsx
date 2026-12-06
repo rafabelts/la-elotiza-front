@@ -20,7 +20,7 @@ export function ComandaDialog({ order, open, pendingChanges = false, onClose }: 
           {comanda.lines.map((line) => (
             <li key={line.id}>
               <strong>{line.quantity} × {line.productSnapshot.name}</strong>
-              {line.productSnapshot.optionGroups.map((group) => {
+              {line.apiDetail ? <span>{line.apiDetail}</span> : line.productSnapshot.optionGroups.map((group) => {
                 const selected = (line.selection[group.id] ?? []).map((id) => group.options.find((option) => option.id === id)?.label).filter(Boolean);
                 return selected.length ? <span key={group.id}>{group.label}: {selected.join(", ")}</span> : null;
               })}

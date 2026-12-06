@@ -36,7 +36,7 @@ function comparableDraft(draft: DraftOrder): string {
 }
 
 export function hasUnconfirmedChanges(draft: DraftOrder, order: KitchenOrder): boolean {
-  if (!order.comanda) return true;
+  if (!order.comanda || order.pendingConfirmation) return true;
   return comparableDraft(draft) !== comparableDraft({ customerName: order.comanda.customerName, lines: order.comanda.lines });
 }
 

@@ -1,6 +1,6 @@
 # La Elotiza frontend
 
-Initial application foundation based on `docs/requirements.md`, `docs/design-system.md`, and `docs/prototipo/`.
+POS frontend based on `docs/requirements.md`, `docs/design-system.md`, and `docs/prototipo/`.
 
 ## Run locally
 
@@ -36,7 +36,7 @@ The initial dependency audit reports seven moderate development-only findings st
 
 Use branches from the latest `main`, named `feat/<name>`, `fix/<name>`, `chore/<name>`, `refactor/<scope>`, or `test/<scope>`. Keep work focused and open a pull request targeting `main`; follow `AGENTS.md` for approval requirements. Do not bypass hooks to submit failing changes.
 
-This workspace currently has no `.git` directory. Git initialization and remote setup are manual prerequisites; there is no current branch or tracked-file inventory, and hooks cannot be installed here yet. After initializing Git or using a real clone, run `npm ci` (or `npm run prepare` if dependencies are already installed), then verify `git config --get core.hooksPath` prints `.husky/_` and the generated `.husky/_/pre-commit` and `.husky/_/pre-push` files exist. Husky's generated runner is ignored; the two hook source files must be committed with the project. If npm reports `.git can't be found`, installation has not activated the hooks.
+Create one branch for each logical change from an updated `main`. The API integration uses `feat/api-integration`. Review and validate locally before requesting authorization to commit or push; integrate through a pull request. Run `npm run prepare` after installing dependencies to activate Husky in this clone.
 
 - Pre-commit runs lint followed by type checking, stopping on failure.
 - Pre-push runs `npm run check`: lint, type checking, tests, then production build. A failure stops the sequence and rejects the push.
@@ -55,9 +55,18 @@ Before the first commit, inspect `git status` and tracked files for secrets and 
 
 The page and layout remain Server Components. The provider is the only client boundary needed for the initial setup. It accepts server-rendered children without making them Client Components. Query clients are isolated on the server and reused in the browser, with a 60-second stale time, one query retry, and no automatic mutation retries. No persistence or additional global state is introduced.
 
-There are no product workflows, authentication, backend endpoints, or data requests in this foundation. Consequently, it does not add unused mock entities or fake API responses. When the first feature is added, define its provisional typed service interface inside `src/features/<feature>/`, implement an asynchronous mock behind that interface, and inject the service into query options/hooks. Keep fixtures and transport separate from presentation. A real implementation must satisfy the same interface once the backend contract is available; never silently fall back from failed real requests to mocks. Validate external responses at that boundary when introduced. Keep credentials server-side.
+## Local backend integration
 
-Add accessible loading, empty, and error states alongside the first asynchronous feature, including failure and cancellation coverage. This static foundation does not simulate a connected register, session, or sale.
+The API contract is implemented in the sibling `../la-elotiza-api` repository (FastAPI schemas and routers). Start it following its README, including migrations and menu seed. Then copy `.env.example` to `.env.local` and run `npm run dev`.
+
+- `LA_ELOTIZA_API_URL` is the server-only backend origin (default `http://127.0.0.1:8000`).
+- `NEXT_PUBLIC_DATA_SOURCE=api` selects real services; `mock` selects the offline demo. Restart Next.js after changing this build-time setting. Tests use mock services unless explicitly testing adapters.
+- Browser requests use the same-origin `/api/backend` route; the server attaches the token from an HttpOnly cookie. Do not put backend tokens in browser storage.
+- API failures are surfaced to the UI; failed requests never switch to mock data.
+- Start a shift in Corte before confirming the first order. Orders, payments and closing records are persisted by the backend. Draft editing remains local until confirmation.
+- API monetary values are pesos; frontend adapters convert them to integer cents.
+
+The existing screen layout remains the prototype reference. Integration tests cover adapters and errors; they do not establish full browser or assistive technology validation. See the [integration report](docs/reports/api-integration.md) for verified scope and limitations.
 
 ## Assets
 

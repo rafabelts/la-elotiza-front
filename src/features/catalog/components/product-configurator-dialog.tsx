@@ -62,6 +62,7 @@ export function ProductConfiguratorDialog({ product, onClose, onAccept, initial,
       <p className="mb-5 text-sm leading-relaxed text-muted">{product.description}</p>
       <div className="catalog-dialog__groups">
         {product.optionGroups.map((group) => {
+          if (group.appliesToSizeId && selection.size?.[0] !== group.appliesToSizeId) return null;
           const selected = selection[group.id] ?? [];
           const issue = validation.issues.find((item) => item.groupId === group.id);
           const issueId = `${noteId}-${group.id}-issue`;

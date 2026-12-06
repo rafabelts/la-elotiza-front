@@ -8,6 +8,7 @@ import { folioDateLabel, shortOrderReference } from "@/features/order/display";
 import { cancelMockOrder, confirmMockOrder, listMockOrders, orderStorageKey, payCashMockOrder } from "@/features/order/mock-service";
 import { addDraftLine, createDraft, setCustomerName } from "@/features/order/rules";
 import { resetOrderService, setOrderService } from "@/features/order/service";
+import type { KitchenOrder } from "@/features/order/types";
 import OrdersPage from "./(pos)/ordenes/page";
 import HomePage from "./(pos)/page";
 
@@ -37,6 +38,48 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, "close", originalClose);
   else Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+});
+
+it("recovers a saved API draft without a comanda and allows confirming it from the board", async () => {
+  const catalog = await readMockCatalog();
+  const draft = setCustomerName(addDraftLine(createDraft(), catalog,
+    { productId: "agua", selection: {}, quantity: 1, note: "" }, "water"), "Ana");
+  const confirmed = await confirmMockOrder({ draft, requestId: "recovery-fixture" });
+  let saved: KitchenOrder = { ...confirmed, id: "7", folio: "7", revision: 0, comanda: null };
+  const confirm = vi.fn(async () => { saved = { ...confirmed, id: "7", folio: "7" }; return saved; });
+  setOrderService({ list: async () => [saved], confirm, cancel: vi.fn() });
+  const user = userEvent.setup();
+  renderWithQuery(<OrdersPage />);
+  const card = await screen.findByRole("article", { name: "orden de Ana, folio 7" });
+  expect(card).toHaveTextContent("Sin confirmar");
+  expect(within(card).queryByRole("button", { name: /Cobrar/ })).not.toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: /Marcar/ })).not.toBeInTheDocument();
+  await user.click(within(card).getByRole("button", { name: "Editar orden de Ana, folio 7" }));
+  const editor = await screen.findByRole("dialog", { name: "Editar orden de Ana" });
+  const panel = await within(editor).findByRole("complementary", { name: "Orden actual" });
+  expect(within(panel).getByRole("textbox", { name: "Nombre del cliente" })).toHaveValue("Ana");
+  const confirmButton = within(panel).getByRole("button", { name: "Confirmar cambios" });
+  expect(confirmButton).toBeEnabled();
+  await user.click(confirmButton);
+  await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ orderId: "7", expectedRevision: 0, draft })));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Editar orden de Ana" })).not.toBeInTheDocument());
+});
+
+it("can cancel an empty API draft left behind by an interrupted save", async () => {
+  let saved: KitchenOrder = { id: "8", folio: "8", revision: 0, status: "preparing", comanda: null,
+    draft: { customerName: "Ana", lines: [] }, createdAt: "2026-12-06T12:00:00Z", updatedAt: "2026-12-06T12:00:00Z" };
+  const cancel = vi.fn(async () => { saved = { ...saved, status: "cancelled" }; return saved; });
+  setOrderService({ list: async () => [saved], confirm: vi.fn(), cancel });
+  const user = userEvent.setup();
+  renderWithQuery(<OrdersPage />);
+  const card = await screen.findByRole("article", { name: "orden de Ana, folio 8" });
+  await user.click(within(card).getByRole("button", { name: "Cancelar orden de Ana, folio 8" }));
+  const dialog = screen.getByRole("dialog", { name: "¿Cancelar la orden de Ana?" });
+  await user.click(within(dialog).getByRole("button", { name: "Sí, cancelar orden" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ orderId: "8", expectedRevision: 0 })));
+  await waitFor(() => expect(screen.queryByRole("article", { name: "orden de Ana, folio 8" })).not.toBeInTheDocument());
+  await user.click(screen.getByRole("button", { name: "Canceladas" }));
+  expect(await screen.findByRole("article", { name: "orden de Ana, folio 8" })).toHaveTextContent("Cancelada");
 });
 
 it("distinguishes two customers with the same name and daily number by date", async () => {

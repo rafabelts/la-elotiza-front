@@ -27,6 +27,10 @@ export function transferConceptForOrder(folio: string): string {
 
 // Preserve saved concepts on transfers paid before the folio-based format.
 export function isTransferConceptForOrder(concept: string, order: KitchenOrder): boolean {
+  if (order.transferDetails) return concept === order.transferDetails.concept;
+  if (/^\d+$/.test(order.id) && order.sale?.method === "transfer") {
+    return concept.length > 0 && concept === order.sale.concept;
+  }
   return concept === transferConceptForOrder(order.folio) || concept === `LE-${order.id}`;
 }
 
