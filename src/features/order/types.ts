@@ -51,6 +51,9 @@ export interface KitchenOrder {
   comanda: Comanda | null;
   // Optional for compatibility with orders saved before cash payment existed.
   sale?: Sale | null;
+  // Optional for compatibility with orders created before preparation tracking.
+  preparedLineIds?: string[];
+  deliveredAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

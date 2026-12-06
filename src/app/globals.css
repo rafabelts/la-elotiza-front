@@ -305,24 +305,35 @@
   .orders-screen__feedback--error { background: #fce8e6; color: var(--color-danger); }
   .orders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 0.875rem; }
   .orders-card { display: flex; min-width: 0; flex-direction: column; border: 1px solid var(--color-line); border-radius: var(--radius-card); background: var(--color-surface); overflow: hidden; }
+  .orders-card--ready { border-color: var(--color-brand); }
   .orders-card__header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; padding: 1rem 1.125rem 0.75rem; }
   .orders-card__header h2 { margin: 0; font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
   .orders-card__header p { margin: 0.125rem 0 0; color: var(--color-muted); font-size: 0.8125rem; }
   .orders-card__lines { flex: 1; margin: 0; padding: 0.25rem 0.625rem; list-style: none; }
   .orders-card__lines li { border-top: 1px solid var(--color-line); font-size: 0.875rem; overflow-wrap: anywhere; }
-  .orders-card__line-readonly { padding: 0.75rem 0.5rem; }
+  .orders-card__line-button, .orders-card__line-readonly { display: flex; width: 100%; min-width: 0; align-items: flex-start; gap: 0.75rem; border: 0; border-radius: 0.75rem; background: transparent; padding: 0.75rem 0.5rem; color: var(--color-ink); font: inherit; text-align: left; }
+  .orders-card__line-button { min-height: 3.25rem; cursor: pointer; }
+  .orders-card__line-button:hover:not(:disabled) { background: var(--color-surface-muted); }
+  .orders-card__line-button:disabled { cursor: wait; }
+  .orders-card__line-mark { display: grid; flex: none; width: 1.625rem; height: 1.625rem; place-items: center; border: 2px solid #8a867e; border-radius: 50%; color: var(--color-ink); font-size: 0.875rem; font-weight: 800; }
+  .orders-card__line-button--prepared .orders-card__line-mark, .orders-card__line-readonly .orders-card__line-mark:not(:empty) { border-color: var(--color-brand); background: var(--color-brand); }
   .orders-card__line-content { display: grid; min-width: 0; gap: 0.125rem; line-height: 1.45; }
   .orders-card__line-title { font-weight: 700; }
   .orders-card__line-content small { color: var(--color-muted); font-size: 0.8125rem; }
+  .orders-card__line-content .orders-card__line-state { color: var(--color-muted); font-size: 0.75rem; font-weight: 700; }
   .orders-card__line-content .orders-card__note { color: var(--color-brand-deep); font-size: 0.8125rem; font-weight: 600; }
   .orders-card__no-lines { margin: 0; padding: 1rem 1.125rem; color: var(--color-muted); font-size: 0.875rem; }
   .orders-card__summary { padding: 0.75rem 1.125rem 1rem; }
+  .orders-card__progress { display: block; width: 100%; height: 0.375rem; margin-bottom: 0.5rem; border: 0; border-radius: 999px; appearance: none; background: var(--color-surface-muted); overflow: hidden; }
+  .orders-card__progress::-webkit-progress-bar { background: var(--color-surface-muted); }
+  .orders-card__progress::-webkit-progress-value { border-radius: 999px; background: var(--color-brand); }
+  .orders-card__progress::-moz-progress-bar { border-radius: 999px; background: var(--color-brand); }
   .orders-card__summary-row { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--color-muted); font-size: 0.8125rem; }
   .orders-card__summary-row strong { color: var(--color-ink); font-size: 0.875rem; text-align: right; }
   .orders-card__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.875rem; }
   .orders-card__actions .ui-button { flex: 1 1 auto; }
   .orders-card__actions .orders-card__cancel { flex: 0 0 100%; margin-top: 0.125rem; }
-  .orders-card__payment-notice { flex: 1 0 100%; margin: 0; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.4; }
+  .orders-card__payment-note { width: 100%; margin: 0; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.4; }
   .order-editor-dialog { width: min(70rem, calc(100% - 2rem)); }
   .order-editor__hint { margin: 0 0 1rem; color: var(--color-muted); font-size: 0.875rem; line-height: 1.5; }
   .order-editor__layout { display: grid; gap: 1rem; align-items: start; }

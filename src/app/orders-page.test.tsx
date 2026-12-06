@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readMockCatalog } from "@/features/catalog/mock-service";
 import { folioDateLabel, shortOrderReference } from "@/features/order/display";
-import { cancelMockOrder, confirmMockOrder, listMockOrders, orderStorageKey } from "@/features/order/mock-service";
+import { cancelMockOrder, confirmMockOrder, listMockOrders, orderStorageKey, payCashMockOrder } from "@/features/order/mock-service";
 import { addDraftLine, createDraft, setCustomerName } from "@/features/order/rules";
 import { resetOrderService, setOrderService } from "@/features/order/service";
 import OrdersPage from "./(pos)/ordenes/page";
@@ -281,4 +281,67 @@ it("shows malformed mock storage as an error instead of an empty board", async (
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("No se pudieron cargar las órdenes");
   expect(within(alert).getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+});
+
+it("shows only active work on the preparation board and supports line progress and delivery", async () => {
+  const catalog = await readMockCatalog();
+  let draft = setCustomerName(createDraft(), "Ana");
+  draft = addDraftLine(draft, catalog, { productId: "agua", selection: {}, quantity: 2, note: "" }, "first");
+  draft = addDraftLine(draft, catalog, { productId: "agua", selection: {}, quantity: 1, note: "Sin hielo" }, "second");
+  const order = await confirmMockOrder({ draft, requestId: "prep-board-confirm" });
+  const user = userEvent.setup();
+  const board = renderWithQuery(<OrdersPage />);
+  const accessibleOrder = `orden de Ana, folio ${shortOrderReference(order.folio)} del ${folioDateLabel(order.folio)}`;
+  const card = await screen.findByRole("article", { name: accessibleOrder });
+
+  expect(screen.getByRole("button", { name: "En preparación" })).toHaveAttribute("aria-pressed", "true");
+  const readyButtons = within(card).getAllByRole("button", { name: /Marcar listo: Agua natural/ });
+  expect(readyButtons).toHaveLength(2);
+  await user.click(readyButtons[0]);
+  await waitFor(() => expect(within(card).getByText("1 de 2 listos")).toBeInTheDocument());
+  expect(within(card).getByRole("progressbar", { name: `Preparación de la ${accessibleOrder}` })).toHaveAttribute("value", "1");
+  expect((await listMockOrders())[0].preparedLineIds).toEqual(["first"]);
+  await user.click(within(card).getByRole("button", { name: new RegExp(`Marcar pendiente: Agua natural, producto 1`) }));
+  await waitFor(() => expect(within(card).getByText("0 de 2 listos")).toBeInTheDocument());
+
+  // Preparation progress does not gate delivery: payment does. Once paid, the order can be delivered.
+  board.unmount();
+  const paid = await payCashMockOrder({ orderId: order.id, expectedRevision: 3, receivedCents: 5000, requestId: "prep-board-pay" });
+  expect(paid.status).toBe("closed");
+  renderWithQuery(<OrdersPage />);
+  const paidCard = await screen.findByRole("article", { name: accessibleOrder });
+  await user.click(within(paidCard).getByRole("button", { name: "Entregar a Ana" }));
+  await waitFor(() => expect(screen.queryByRole("article", { name: accessibleOrder })).not.toBeInTheDocument());
+  await user.click(screen.getByRole("button", { name: "Entregadas" }));
+  const delivered = screen.getByRole("article", { name: accessibleOrder });
+  expect(within(delivered).getByText("Entregada")).toBeInTheDocument();
+  expect(within(delivered).queryByRole("button", { name: /Marcar listo|Marcar pendiente|Entregar a/ })).not.toBeInTheDocument();
+  expect((await listMockOrders())[0].deliveredAt).toBeTruthy();
+});
+
+it("keeps a failed ready toggle pending and excludes cancelled orders from preparation", async () => {
+  const catalog = await readMockCatalog();
+  const draft = setCustomerName(addDraftLine(createDraft(), catalog,
+    { productId: "agua", selection: {}, quantity: 1, note: "" }, "water"), "Ana");
+  const order = await confirmMockOrder({ draft, requestId: "prep-error-confirm" });
+  const user = userEvent.setup();
+  const board = renderWithQuery(<OrdersPage />);
+  const accessibleOrder = `orden de Ana, folio ${shortOrderReference(order.folio)} del ${folioDateLabel(order.folio)}`;
+  const card = await screen.findByRole("article", { name: accessibleOrder });
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+  try {
+    await user.click(within(card).getByRole("button", { name: /Marcar listo: Agua natural/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo guardar");
+  } finally { write.mockRestore(); }
+  expect(within(card).getByText("0 de 1 listos")).toBeInTheDocument();
+  expect((await listMockOrders())[0].preparedLineIds).toEqual([]);
+
+  board.unmount();
+  await cancelMockOrder({ draft, orderId: order.id, expectedRevision: 1, requestId: "prep-cancel" });
+  renderWithQuery(<OrdersPage />);
+  expect(await screen.findByText("No hay órdenes en preparación.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Canceladas" }));
+  const cancelled = screen.getByRole("article", { name: accessibleOrder });
+  expect(within(cancelled).getByText("Cancelada")).toBeInTheDocument();
+  expect(within(cancelled).queryByRole("button", { name: /Marcar listo|Marcar pendiente|Entregar a/ })).not.toBeInTheDocument();
 });

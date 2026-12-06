@@ -1,12 +1,12 @@
 import { createComanda, hasUnconfirmedChanges } from "./lifecycle-rules";
 import { isCatalog } from "@/features/catalog/cache";
 import { calculateCashChangeCents, transferConceptForOrder } from "@/features/payment/rules";
-import type { CashPaymentInput, OrderMutationInput, TransferPaymentInput } from "./service";
+import type { CashPaymentInput, DeliverOrderInput, OrderMutationInput, SetLinePreparedInput, TransferPaymentInput } from "./service";
 import type { CashSale, DraftOrder, KitchenOrder, Sale, TransferSale } from "./types";
 
 export const orderStorageKey = "la-elotiza:orders:v1";
 
-type StoredOperation = { orderId: string; kind: "confirm" | "cancel" | "cash" | "transfer"; signature: string; result: KitchenOrder };
+type StoredOperation = { orderId: string; kind: "confirm" | "cancel" | "cash" | "transfer" | "prepare" | "deliver"; signature: string; result: KitchenOrder };
 type StoredOrders = { version: 1; orders: KitchenOrder[]; sales: Sale[]; operations: Record<string, StoredOperation> };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -48,6 +48,15 @@ function isOrder(value: unknown): value is KitchenOrder {
       && Number.isSafeInteger(value.comanda.revision)
       && typeof value.comanda.confirmedAt === "string"))
     && (value.sale === undefined || value.sale === null || isSale(value.sale))
+    && (value.preparedLineIds === undefined || (Array.isArray(value.preparedLineIds)
+      && value.preparedLineIds.every((id: unknown) => typeof id === "string")
+      && new Set(value.preparedLineIds).size === value.preparedLineIds.length
+      && value.preparedLineIds.every((id: string) => isRecord(value.comanda)
+        && Array.isArray(value.comanda.lines)
+        && value.comanda.lines.some((line: unknown) => isRecord(line) && line.id === id))))
+    && (value.deliveredAt === undefined || value.deliveredAt === null
+      || (value.status === "closed" && typeof value.deliveredAt === "string"
+        && Number.isFinite(Date.parse(value.deliveredAt))))
     && (value.status !== "closed" || (isSale(value.sale) && isRecord(value.comanda)
       && value.sale.orderId === value.id && value.sale.totalCents === value.comanda.totalCents
       && (value.sale.method !== "transfer" || value.sale.concept === `LE-${value.id}`
@@ -119,7 +128,7 @@ function normalizeFolios(orders: KitchenOrder[], operations: Record<string, Stor
 }
 
 function normalizeOrder(order: KitchenOrder): KitchenOrder {
-  return { ...order, sale: order.sale ?? null };
+  return { ...order, sale: order.sale ?? null, preparedLineIds: order.preparedLineIds ?? [], deliveredAt: order.deliveredAt ?? null };
 }
 
 function readStore(): StoredOrders {
@@ -133,7 +142,8 @@ function readStore(): StoredOrders {
     || (parsed.sales !== undefined && (!Array.isArray(parsed.sales) || !parsed.sales.every(isSale)))
     || !Object.values(parsed.operations).every((value) => isRecord(value)
       && typeof value.orderId === "string"
-      && (value.kind === "confirm" || value.kind === "cancel" || value.kind === "cash" || value.kind === "transfer")
+      && (value.kind === "confirm" || value.kind === "cancel" || value.kind === "cash" || value.kind === "transfer"
+        || value.kind === "prepare" || value.kind === "deliver")
       && typeof value.signature === "string" && isOrder(value.result))) {
     throw new Error("El registro de órdenes de este dispositivo es inválido.");
   }
@@ -163,11 +173,12 @@ function writeStore(store: StoredOrders): void {
   catch { throw new Error("No se pudo guardar la orden en este dispositivo."); }
 }
 
-type MutationInput = OrderMutationInput | CashPaymentInput | TransferPaymentInput;
+type MutationInput = OrderMutationInput | CashPaymentInput | TransferPaymentInput | SetLinePreparedInput | DeliverOrderInput;
 
 function signature(input: MutationInput): string {
   if ("draft" in input) return JSON.stringify({ orderId: input.orderId, draft: input.draft });
   if ("receivedCents" in input) return JSON.stringify({ orderId: input.orderId, receivedCents: input.receivedCents });
+  if ("lineId" in input) return JSON.stringify({ orderId: input.orderId, lineId: input.lineId, prepared: input.prepared });
   return JSON.stringify({ orderId: input.orderId });
 }
 
@@ -233,7 +244,7 @@ export async function confirmMockOrder(input: OrderMutationInput, clock: () => D
   const comanda = createComanda(draft, revision, now);
   const order: KitchenOrder = {
     id, folio: existing?.folio ?? nextFolio(store.orders, date), status: "preparing", revision,
-    draft, comanda, sale: null,
+    draft, comanda, sale: null, preparedLineIds: [], deliveredAt: null,
     createdAt: existing?.createdAt ?? now, updatedAt: now,
   };
   return saveOrder(store, order, "confirm", input);
@@ -252,6 +263,7 @@ export async function cancelMockOrder(input: OrderMutationInput, clock: () => Da
     id, folio: existing?.folio ?? nextFolio(store.orders, date), status: "cancelled",
     revision: (existing?.revision ?? 0) + 1,
     draft: structuredClone(input.draft), comanda: existing?.comanda ?? null, sale: null,
+    preparedLineIds: existing?.preparedLineIds ?? [], deliveredAt: null,
     createdAt: existing?.createdAt ?? now, updatedAt: now,
   };
   return saveOrder(store, order, "cancel", input);
@@ -308,4 +320,47 @@ export async function payTransferMockOrder(input: TransferPaymentInput, clock: (
     sale, updatedAt: paidAt,
   };
   return saveOrder(store, order, "transfer", input, sale);
+}
+
+export async function setLinePreparedMockOrder(input: SetLinePreparedInput, clock: () => Date = () => new Date()): Promise<KitchenOrder> {
+  if (!input.requestId) throw new Error("Falta el identificador de la operación.");
+  const store = readStore();
+  const replay = existingOperation(store, "prepare", input);
+  if (replay) return structuredClone(replay);
+  const existing = store.orders.find((candidate) => candidate.id === input.orderId);
+  if (!existing) throw new Error("La orden ya no está disponible.");
+  if (existing.status === "cancelled") throw new Error("La orden está cancelada y no puede prepararse.");
+  if (existing.deliveredAt) throw new Error("La orden ya fue entregada.");
+  if (!existing.comanda) throw new Error("Confirma la orden antes de prepararla.");
+  if (existing.revision !== input.expectedRevision) throw new Error("La orden cambió. Actualiza la pantalla antes de continuar.");
+  if (!existing.comanda.lines.some((line) => line.id === input.lineId)) throw new Error("El producto ya no pertenece a esta comanda.");
+  if (hasUnconfirmedChanges(existing.draft, existing)) throw new Error("Confirma los cambios antes de prepararlos.");
+  const prepared = new Set(existing.preparedLineIds ?? []);
+  if (input.prepared) prepared.add(input.lineId);
+  else prepared.delete(input.lineId);
+  if (prepared.size === (existing.preparedLineIds ?? []).length) return saveOrder(store, existing, "prepare", input);
+  const now = clock().toISOString();
+  const order: KitchenOrder = {
+    ...existing,
+    preparedLineIds: existing.comanda.lines.filter((line) => prepared.has(line.id)).map((line) => line.id),
+    revision: existing.revision + 1,
+    updatedAt: now,
+  };
+  return saveOrder(store, order, "prepare", input);
+}
+
+export async function deliverMockOrder(input: DeliverOrderInput, clock: () => Date = () => new Date()): Promise<KitchenOrder> {
+  if (!input.requestId) throw new Error("Falta el identificador de la operación.");
+  const store = readStore();
+  const replay = existingOperation(store, "deliver", input);
+  if (replay) return structuredClone(replay);
+  const existing = store.orders.find((candidate) => candidate.id === input.orderId);
+  if (!existing) throw new Error("La orden ya no está disponible.");
+  if (existing.status === "cancelled") throw new Error("La orden cancelada no puede entregarse.");
+  if (existing.deliveredAt) throw new Error("La orden ya fue entregada.");
+  if (existing.status !== "closed" || !existing.sale || !existing.comanda) throw new Error("Cobra la orden antes de entregarla.");
+  if (existing.revision !== input.expectedRevision) throw new Error("La orden cambió. Actualiza la pantalla antes de continuar.");
+  const now = clock().toISOString();
+  const order: KitchenOrder = { ...existing, deliveredAt: now, revision: existing.revision + 1, updatedAt: now };
+  return saveOrder(store, order, "deliver", input);
 }

@@ -1,4 +1,4 @@
-import { cancelMockOrder, confirmMockOrder, listMockOrders, listMockSales, payCashMockOrder, payTransferMockOrder } from "./mock-service";
+import { cancelMockOrder, confirmMockOrder, deliverMockOrder, listMockOrders, listMockSales, payCashMockOrder, payTransferMockOrder, setLinePreparedMockOrder } from "./mock-service";
 import type { DraftOrder, KitchenOrder, Sale } from "./types";
 
 export interface OrderMutationInput {
@@ -21,6 +21,20 @@ export interface TransferPaymentInput {
   requestId: string;
 }
 
+export interface SetLinePreparedInput {
+  orderId: string;
+  lineId: string;
+  prepared: boolean;
+  expectedRevision: number;
+  requestId: string;
+}
+
+export interface DeliverOrderInput {
+  orderId: string;
+  expectedRevision: number;
+  requestId: string;
+}
+
 // Provisional service boundary; no backend route has been specified.
 export interface OrderService {
   list(): Promise<KitchenOrder[]>;
@@ -29,6 +43,8 @@ export interface OrderService {
   cancel(input: OrderMutationInput): Promise<KitchenOrder>;
   payCash?(input: CashPaymentInput): Promise<KitchenOrder>;
   payTransfer?(input: TransferPaymentInput): Promise<KitchenOrder>;
+  setLinePrepared?(input: SetLinePreparedInput): Promise<KitchenOrder>;
+  deliver?(input: DeliverOrderInput): Promise<KitchenOrder>;
 }
 
 const mockService: OrderService = {
@@ -38,6 +54,8 @@ const mockService: OrderService = {
   cancel: cancelMockOrder,
   payCash: payCashMockOrder,
   payTransfer: payTransferMockOrder,
+  setLinePrepared: setLinePreparedMockOrder,
+  deliver: deliverMockOrder,
 };
 
 let service: OrderService = mockService;
@@ -75,4 +93,14 @@ export function payCashOrder(input: CashPaymentInput): Promise<KitchenOrder> {
 export function payTransferOrder(input: TransferPaymentInput): Promise<KitchenOrder> {
   if (!service.payTransfer) return Promise.reject(new Error("El cobro por transferencia no está disponible."));
   return service.payTransfer(input);
+}
+
+export function setLinePreparedOrder(input: SetLinePreparedInput): Promise<KitchenOrder> {
+  if (!service.setLinePrepared) return Promise.reject(new Error("La preparación no está disponible."));
+  return service.setLinePrepared(input);
+}
+
+export function deliverOrder(input: DeliverOrderInput): Promise<KitchenOrder> {
+  if (!service.deliver) return Promise.reject(new Error("La entrega no está disponible."));
+  return service.deliver(input);
 }
