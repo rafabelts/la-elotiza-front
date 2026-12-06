@@ -2,7 +2,7 @@
 
 ## Feature and acceptance
 
-Milestone 8 of `docs/ROADMAP.md` is implemented on `feat/shift-sales-cash-close`. A cashier can enter the opening fund, review completed sales and payment subtotals, count cash, see expected cash and variance, save a close, and request printing of its saved record. The written cashier requirement governs access; the prototype's encargado wording is not used as a restriction. The prototype's $500 fund and seeded sales were examples and were not installed as defaults.
+Milestone 8 of `docs/ROADMAP.md` is implemented on `feat/shift-sales-cash-close-pr`. A cashier can enter the opening fund, review completed sales and payment subtotals, count cash, see expected cash and variance, save a close, and request printing of its saved record. The written cashier requirement governs access; the prototype's encargado wording is not used as a restriction. The prototype's $500 fund and seeded sales were examples and were not installed as defaults.
 
 | Acceptance criterion | Status |
 | --- | --- |
@@ -25,13 +25,13 @@ Milestone-owned production files: `src/app/(pos)/corte/page.tsx`, `src/app/globa
 
 The independent `reviewer` added `src/features/shift/rules.test.ts` (fund inclusion, subtotals, variance, invalid and overflow amounts), `src/features/shift/service.test.ts` (mixed cash and transfer sales, cancelled exclusion, shift boundaries, stale preview, replay and duplicate close, storage failures and corruption), and `src/app/cash-close.test.tsx` (empty and count states, accessible transfer table, saved print behavior, print failure and reprint, load error). Eleven tests were added.
 
-Preliminary `npm run lint`, `npm run typecheck`, and `npm run test:ci` passed with the prior 117 tests. After QA, `npm run check` passed all required commands: ESLint, TypeScript, **128/128 tests across 31 files**, and the Next.js production build. `git diff --check` passed. `.husky/pre-commit` runs lint and typecheck; `.husky/pre-push` runs `npm run check`, so the local implementation is ready for those hooks. GitHub Actions has not run remotely.
+Preliminary `npm run lint`, `npm run typecheck`, and `npm run test:ci` passed with the prior 117 tests. After QA, `npm run check` passed all required commands: ESLint, TypeScript, **153/153 tests across 33 files**, and the Next.js production build. `git diff --check` passed. `.husky/pre-commit` runs lint and typecheck; `.husky/pre-push` runs `npm run check`, so the local implementation is ready for those hooks. GitHub Actions has not run remotely.
 
 ## QA verdict, limitations, and integration readiness
 
 Independent QA verdict: **PASS WITH WARNINGS**. The reviewer found no confirmed P0–P3 defects and requested no production corrections. Static and component review covered labels, error association, table headers, focusable overflow, print CSS, and responsive reflow. Manual viewport, zoom, assistive technology, end-to-end browser flow, actual printer result, and remote CI remain unverified. Browser storage is device-local and cannot guarantee cross-tab atomicity, shared-register durability, or production authorization; a backend contract and printer capability decision are still required for production use.
 
-This branch was created while the previous confirmation, payment, transfer, and preparation milestones remained uncommitted in the working tree. The local quality gates pass and the feature is ready for manual review. A focused Pull Request requires those prerequisite changes to be integrated or explicitly included. No commit, push, Pull Request, merge, deployment, or remote CI run was performed.
+The milestone is committed after the draft, confirmation, cash payment, transfer payment, and preparation prerequisite branches in the local PR stack. It is ready for manual review. No push, Pull Request, merge, deployment, or remote CI run was performed.
 
 ## Follow-up: saved close history and print layout
 
