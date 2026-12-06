@@ -2,7 +2,7 @@
 
 ## Feature and acceptance
 
-Milestone 7 of `docs/ROADMAP.md` is implemented on `feat/preparation-board-delivery`. Staff can view confirmed orders in preparation, delivered orders, cancelled orders, or all orders; mark individual comanda lines ready or pending; track line progress; and deliver a paid order. A paid but undelivered order remains on the preparation board. Delivery requires payment, while complete preparation is not required, matching the prototype policy. Delivery cannot be reversed. Cancelled and delivered orders are read-only on the board.
+Milestone 7 of `docs/ROADMAP.md` is implemented on `feat/preparation-board-delivery-pr`. Staff can view confirmed orders in preparation, delivered orders, cancelled orders, or all orders; mark individual comanda lines ready or pending; track line progress; and deliver a paid order. A paid but undelivered order remains on the preparation board. Delivery requires payment, while complete preparation is not required, matching the prototype policy. Delivery cannot be reversed. Cancelled and delivered orders are read-only on the board.
 
 | Acceptance criterion | Status |
 | --- | --- |
@@ -24,10 +24,10 @@ Milestone-owned production files: `src/app/(pos)/ordenes/page.tsx`, `src/app/glo
 
 The independent `reviewer` added `src/features/order/preparation.test.ts` for progress, toggle and undo, revision and replay protection, reconfirmation reset, payment preservation, partial preparation delivery, cancelled guards, legacy storage, and write failures. They expanded `src/app/orders-page.test.tsx` for filters, empty states, accessible item controls, progress, delivery transition, and failure feedback; expanded `src/features/order/use-order-lifecycle.test.tsx` for retry and cache behavior; and updated `src/app/cash-flow.test.tsx` so the paid-undelivered ticket regression follows the new board filter.
 
-Preliminary `npm run lint` and `npm run typecheck` passed. The preliminary `npm run test:ci` found one obsolete cash-flow expectation for the replaced Cobradas filter; the reviewer corrected that test to check the intended paid-undelivered behavior. After QA, `npm run check` passed: ESLint, TypeScript, **117/117 tests across 28 files**, and the Next.js production build. `git diff --check` passed. `.husky/pre-commit` runs lint and typecheck; `.husky/pre-push` runs the same full `check` script. The local implementation is ready for those hooks. GitHub Actions has not run remotely.
+Preliminary `npm run lint` and `npm run typecheck` passed. The preliminary `npm run test:ci` found one obsolete cash-flow expectation for the replaced Cobradas filter; the reviewer corrected that test to check the intended paid-undelivered behavior. After QA, `npm run check` passed: ESLint, TypeScript, **135/135 tests across 30 files**, and the Next.js production build. `git diff --check` passed. `.husky/pre-commit` runs lint and typecheck; `.husky/pre-push` runs the same full `check` script. The local implementation is ready for those hooks. GitHub Actions has not run remotely.
 
 ## Independent QA and limitations
 
 QA verdict: **PASS WITH WARNINGS**. The reviewer found no confirmed P0–P3 defects and requested no production corrections. Static and component review covered labels, states, keyboard-operable controls, visible-focus styling, and CSS reflow. Manual viewport, zoom, assistive technology, and browser E2E confirm→prepare→deliver checks remain unverified because a Playwright/browser validation run is not configured. The browser mock is device-local; it cannot provide shared-register persistence or cross-tab atomicity. Real REST contracts remain unspecified.
 
-The branch and working tree also contain uncommitted changes from the earlier confirmation, cash payment, and transfer payment milestones, which are dependencies for this feature. This milestone is ready for manual review and passes local commit/push hooks, but a focused Pull Request requires those prerequisite changes to be integrated or explicitly included. No commit, push, Pull Request, merge, deployment, or remote CI run was performed.
+The milestone is committed after the draft, confirmation, cash payment, and transfer payment prerequisite branches in the local PR stack. It is ready for manual review. No push, Pull Request, merge, deployment, or remote CI run was performed.

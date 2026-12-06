@@ -39,3 +39,9 @@ export function readMockSession(token: string): SessionView | null {
 export function revokeMockSession(token: string): void {
   sessions.delete(token);
 }
+
+export function revokeMockSessionsForStaff(staffId: string): void {
+  for (const [token, record] of sessions) {
+    if (record.session.staffId === staffId) sessions.delete(token);
+  }
+}
